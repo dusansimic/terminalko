@@ -15,12 +15,18 @@ day/night schemes following the desktop preference, zoom, link recognition with 
 context menu, per-session output search, a paste guard, and drag-and-drop of
 files and text.
 
-Still to come: the session agent and persistent sessions (M3), the session types
-below (M4), and preferences (M5). Sessions whose type is not `local` refuse to
-start until M4.
+**M3 in progress.** The session agent's mechanism is built and tested — pty
+ownership, descriptor passing over `SCM_RIGHTS`, the replay ring, and a child
+that provably keeps running after the window holding its terminal lets go. Its
+socket server, restart policy and idle exit are next, after which the window
+stops spawning children itself.
+
+Still to come: the session types below (M4) and preferences (M5). Sessions whose
+type is not `local` refuse to start until M4.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
-hyperlinks, search/paste/drop, the session model, the session sidebar.
+hyperlinks, search/paste/drop, the session model, the session sidebar, the
+session agent.
 
 | Keys | |
 |---|---|
@@ -88,7 +94,9 @@ meson install -C build
 | Path | What it is |
 |---|---|
 | `crates/terminalko` | GUI binary — application, window, terminal widget |
-| `crates/terminalko-config` | GSettings access and the session model, shared with the future agent and CLI |
+| `crates/terminalko-config` | GSettings access and the session model, shared by every binary |
+| `crates/terminalko-agent` | Owns the pseudo-terminals so sessions outlive windows |
+| `crates/terminalko-proto` | The messages the two speak, and their framing |
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
 | `data/` | GSettings schema, desktop entry, AppStream metainfo, icons |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |

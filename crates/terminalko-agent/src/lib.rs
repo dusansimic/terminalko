@@ -1,0 +1,11 @@
+//! The session agent: it owns the pseudo-terminals so that sessions outlive the
+//! windows attached to them.
+
+// A panicking assertion is how a test reports failure; the ban on unwrap and
+// expect is about the code that runs unattended.
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod fdpass;
+pub mod pty;
+pub mod ring;
+pub mod session;

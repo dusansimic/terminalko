@@ -1,0 +1,123 @@
+# The session agent
+
+## Why it exists
+
+A window must be able to close without taking its work with it. VTE's terminal
+grid lives in the window, but the *process* does not have to: if something else
+owns the pseudo-terminal, the child never notices the window going away.
+
+`terminalko-agent` is that something else. It owns every pty master, spawns the
+children, and hands **duplicates** of the master to windows. While the agent's
+copy is open, closing a window cannot deliver `SIGHUP`.
+
+## Division of labour
+
+| | Window (`terminalko`) | Agent (`terminalko-agent`) |
+|---|---|---|
+| Terminal grid, scrollback, rendering | yes (VTE) | no |
+| pty master ownership | a duplicate, while attached | always |
+| Spawning children | no | yes |
+| Reading the pty | while attached | while **detached**, into a ring buffer |
+| Configuration | reads and writes GSettings | reads only |
+
+**Exactly one side reads the pty at a time.** Both reading would divide output
+between them, so `Session::pump` is a no-op while attached — asserted by a test.
+
+## Attach handover
+
+```text
+1. window → Attach{id, columns, rows}
+2. agent    stops reading this session
+3. agent    drains its ring buffer into `replay`, duplicates the master
+4. agent  → Attached{…, replay} + descriptor (SCM_RIGHTS)
+5. window   terminal.feed(replay)          — history first…
+6. window   Pty::foreign_sync(fd), set_pty — …then live output, in order
+```
+
+Nothing is lost between steps 2 and 6: bytes the child wrote and the agent has
+not read stay in the kernel's pty buffer and arrive after the replay. Detach is
+the mirror — the window drops its descriptor, sends `Detach`, and the agent
+resumes reading.
+
+## Transport
+
+A unix socket at `$XDG_RUNTIME_DIR/terminalko/agent.sock`. Frames are a
+four-byte big-endian length and a CBOR body; CBOR because terminal output is
+bytes, not text.
+
+Descriptors travel as `SCM_RIGHTS` ancillary data on the same `sendmsg` as the
+`Attached` frame. Two consequences, both handled:
+
+* **gio cannot do this.** `UnixFDMessage` is not bound in gio-rs 0.22, so
+  `Socket::send_message` cannot carry a descriptor. The socket is therefore
+  driven with `rustix::net::{sendmsg, recvmsg}` directly, while gio is still used
+  to listen, accept and watch for readability.
+* **A stream socket has no message boundaries.** Ancillary data arrives with the
+  bytes it was sent with, but a reader may see two frames in one `recvmsg`.
+  Received descriptors are queued and matched to the message that announces
+  them, never assumed to belong to the frame currently being parsed.
+
+## Lifecycle
+
+The window starts the agent on demand, then the agent outlives it:
+
+```text
+connect $XDG_RUNTIME_DIR/terminalko/agent.sock
+  ├─ ok  → Hello, ListSessions
+  └─ no  → flock, double-fork + setsid, exec agent, retry with backoff
+```
+
+The double fork reparents the agent away from the window, so it is not killed
+with it. It exits when it has no clients **and** no running sessions for
+`agent-idle-timeout` seconds (default 300). A single running session keeps it
+alive.
+
+**Known limit:** with no systemd unit there is no lingering, so sessions do not
+survive logout — the user's session scope is torn down. This is the cost of
+on-demand startup and is documented rather than hidden; `loginctl enable-linger`
+is the opt-in.
+
+## The replay buffer is not scrollback
+
+While detached, output goes into a fixed ring (2 MiB per session by default).
+Reattaching replays it. It is **not** the full scrollback: the grid lived in the
+window and died with it, the same trade tmux makes. When the ring has had to drop
+output it says so, so the window can show an honest marker rather than a silent
+gap.
+
+## Failure modes
+
+* **The agent dying takes every session with it** — all masters close, all
+  children get `SIGHUP`. Mitigation is to keep the agent small and panic-free:
+  `unwrap` and `expect` are **denied** in this crate, so failures are values.
+  Optional per-session `abduco` nesting remains available if this ever bites.
+* Reaping does **not** live in `Session`. The agent's main loop uses
+  `glib::child_watch_add_local`; tests use `waitpid` directly. Both call
+  `mark_exited`, so the state transition has one implementation.
+* Signals go to the child's **process group**, not just its leader, so `Ctrl+C`
+  stops a pipeline rather than its first process.
+* A child gets its own session and controlling terminal (`setsid` +
+  `TIOCSCTTY`), without which job control would not work.
+
+## Deviation from the plan
+
+The plan said tokio. The agent uses **glib's main loop** instead: it already
+needs GLib for GSettings, and glib gives child watches and socket readiness in
+the same runtime. Two runtimes in one small process would have been the harder
+thing to keep correct.
+
+## Progress
+
+Done and tested: fd passing (`fdpass`), pty allocation and sizing (`pty`), the
+replay ring (`ring`), session spawn/attach/detach/signal/exit (`session`), and
+the protocol with its framing (`terminalko-proto`).
+
+Not yet written: the socket server and client bookkeeping, restart policy with
+backoff, autostart, idle exit, and the window switching from spawning locally to
+attaching. Until then the window still spawns its own children.
+
+## References
+
+* `SCM_RIGHTS`: `man 7 unix`, `man 3 cmsg`
+* `TIOCSCTTY`, `TIOCGPTPEER`: `man 4 tty_ioctl`, `man 2 ioctl_tty`
+* VTE foreign pty: <https://gnome.pages.gitlab.gnome.org/vte/gtk4/ctor.Pty.new_foreign_sync.html>

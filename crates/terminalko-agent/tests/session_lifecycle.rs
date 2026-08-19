@@ -1,0 +1,228 @@
+//! A session's life: output buffered while detached, a window taking over the
+//! pty, and — the point of the whole design — the child surviving that window
+//! going away.
+
+// A panicking assertion is how a test reports failure, so the crate-wide ban on
+// unwrap and expect does not apply here.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::os::fd::{AsFd, OwnedFd};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use terminalko_agent::session::{Session, Spec};
+use terminalko_proto::State;
+
+const PATIENCE: Duration = Duration::from_secs(5);
+const TICK: Duration = Duration::from_millis(20);
+
+fn spec(command: &[&str]) -> Spec {
+    Spec {
+        id: "test".to_owned(),
+        command: command.iter().map(|part| (*part).to_owned()).collect(),
+        cwd: None,
+        env: vec![("TERM".to_owned(), "xterm-256color".to_owned())],
+        persistent: true,
+    }
+}
+
+/// Pumps until the session has buffered something, or gives up.
+fn wait_for_output(session: &mut Session) -> bool {
+    wait_for(session, |session| session.buffered() > 0)
+}
+
+/// Pumps until the buffered output contains `needle`, or gives up.
+fn wait_for_text(session: &mut Session, needle: &str) -> bool {
+    wait_for(session, |session| {
+        String::from_utf8_lossy(&session.buffered_contents()).contains(needle)
+    })
+}
+
+fn wait_for(session: &mut Session, ready: impl Fn(&Session) -> bool) -> bool {
+    let deadline = Instant::now() + PATIENCE;
+    while Instant::now() < deadline {
+        session.pump().expect("pumping a live pty");
+        if ready(session) {
+            return true;
+        }
+        sleep(TICK);
+    }
+    false
+}
+
+/// Reads from a descriptor, retrying while the child has not written yet.
+fn read_with_patience(fd: &OwnedFd) -> Vec<u8> {
+    let deadline = Instant::now() + PATIENCE;
+    let mut buffer = [0_u8; 4096];
+
+    while Instant::now() < deadline {
+        match rustix::io::read(fd, &mut buffer) {
+            Ok(0) => break,
+            Ok(count) => return buffer[..count].to_vec(),
+            Err(rustix::io::Errno::AGAIN | rustix::io::Errno::INTR) => sleep(TICK),
+            Err(error) => panic!("reading the pty failed: {error}"),
+        }
+    }
+
+    Vec::new()
+}
+
+fn reap(session: &mut Session) -> Option<i32> {
+    use rustix::process::{Pid, WaitOptions, waitpid};
+
+    let deadline = Instant::now() + PATIENCE;
+    let pid = Pid::from_raw(session.pid()).expect("a real pid");
+
+    while Instant::now() < deadline {
+        match waitpid(Some(pid), WaitOptions::NOHANG) {
+            Ok(Some(status)) => {
+                let code = status.1.exit_status().map_or(-1, i32::from);
+                session.mark_exited(code);
+                return Some(code);
+            }
+            Ok(None) => sleep(TICK),
+            Err(_) => break,
+        }
+    }
+
+    None
+}
+
+#[test]
+fn output_produced_while_detached_is_replayed_on_attach() {
+    let mut session = Session::start(
+        &spec(&["/bin/sh", "-c", "printf 'hello detached\\n'; sleep 30"]),
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    assert!(
+        wait_for_output(&mut session),
+        "the child should have written"
+    );
+    assert!(!session.is_attached());
+
+    let (_descriptor, replay) = session.attach(80, 24).expect("a window attaches");
+
+    assert!(
+        String::from_utf8_lossy(&replay).contains("hello detached"),
+        "replay was {:?}",
+        String::from_utf8_lossy(&replay)
+    );
+    assert!(session.is_attached());
+    assert_eq!(
+        session.buffered(),
+        0,
+        "replayed output is handed over, not kept"
+    );
+
+    // While a window holds the pty the agent must not read it, or the two would
+    // divide the output between them.
+    assert_eq!(session.pump().expect("pump is a no-op"), 0);
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+#[test]
+fn the_attached_descriptor_drives_the_child() {
+    let mut session = Session::start(&spec(&["/bin/cat"]), 80, 24).expect("the session starts");
+
+    let (descriptor, _replay) = session.attach(80, 24).expect("a window attaches");
+
+    rustix::io::write(&descriptor, b"ping\n").expect("write through the pty");
+    let echoed = read_with_patience(&descriptor);
+
+    assert!(
+        String::from_utf8_lossy(&echoed).contains("ping"),
+        "got {:?}",
+        String::from_utf8_lossy(&echoed)
+    );
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+/// The claim the whole agent exists for.
+#[test]
+fn the_child_survives_the_window_letting_go() {
+    let mut session = Session::start(
+        &spec(&[
+            "/bin/sh",
+            "-c",
+            "printf 'before\\n'; sleep 0.2; printf 'after\\n'; sleep 30",
+        ]),
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    let (descriptor, _replay) = session.attach(80, 24).expect("a window attaches");
+
+    // The window goes away: it drops its duplicate of the master. The agent's
+    // own copy is what keeps the child from being hung up on.
+    drop(descriptor);
+    session.detach();
+
+    assert!(!session.is_attached());
+
+    // "after" is written a moment *after* the window let go, so seeing it proves
+    // the child kept running rather than merely having run.
+    assert!(
+        wait_for_text(&mut session, "after"),
+        "the child should still be writing after the window closed"
+    );
+
+    let (_descriptor, replay) = session.attach(80, 24).expect("a second window attaches");
+    let text = String::from_utf8_lossy(&replay);
+
+    assert!(text.contains("after"), "replay was {text:?}");
+    assert!(
+        matches!(session.state(), State::Running { .. }),
+        "the session should still be running, not {:?}",
+        session.state()
+    );
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+#[test]
+fn an_exit_code_is_recorded() {
+    let mut session =
+        Session::start(&spec(&["/bin/sh", "-c", "exit 3"]), 80, 24).expect("the session starts");
+
+    assert_eq!(reap(&mut session), Some(3));
+    assert_eq!(session.state(), &State::Exited { code: 3 });
+    assert!(!session.is_attached());
+}
+
+#[test]
+fn a_session_can_be_resized_and_reports_the_new_size() {
+    let mut session = Session::start(&spec(&["/bin/cat"]), 80, 24).expect("the session starts");
+
+    session.resize(132, 43).expect("resize is accepted");
+    assert_eq!(
+        terminalko_agent::pty::size(session.master().as_fd()).expect("size reads back"),
+        (132, 43)
+    );
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+#[test]
+fn a_command_that_does_not_exist_fails_to_start() {
+    let outcome = Session::start(&spec(&["/definitely/not/a/program"]), 80, 24);
+
+    assert!(outcome.is_err(), "starting a missing program should fail");
+}
