@@ -28,7 +28,7 @@ the terminal the pty that comes back; closing a page detaches a persistent
 session and stops one that is not. Sessions marked persistent keep running when
 their window closes, and reattaching replays the output produced in between.
 
-`terminalkoctl` is what remains of M3.
+`terminalkoctl` looks at and steers sessions from a shell, so M3 is complete.
 
 Still to come: the session types below (M4) and preferences (M5). Sessions whose
 type is not `local` refuse to start until M4.
@@ -107,10 +107,24 @@ meson install -C build
 | `crates/terminalko-config` | GSettings access and the session model, shared by every binary |
 | `crates/terminalko-agent` | Owns the pseudo-terminals so sessions outlive windows |
 | `crates/terminalko-proto` | The messages the two speak, and their framing |
+| `crates/terminalko-ctl` | `terminalkoctl`, for looking at and steering sessions |
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
 | `data/` | GSettings schema, desktop entry, AppStream metainfo, icons |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
 | `build-aux/` | `cargo-build.sh` (meson glue), `ci.sh`, `smoke.sh` |
+
+## Controlling sessions from a shell
+
+```sh
+terminalkoctl list                 # every session, and what it is doing
+terminalkoctl start api            # by id, name, or an unambiguous prefix
+terminalkoctl stop api
+terminalkoctl signal api 2         # to the session's process group
+```
+
+Runtime operations only: creating, renaming and deleting sessions belong to the
+window, which is the only writer of the configuration. `list` still works with no
+agent running — it says so and shows what is configured.
 
 ## Configuration
 

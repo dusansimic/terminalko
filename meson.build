@@ -38,10 +38,14 @@ cargo_env.set('TK_APP_ID', app_id)
 cargo_env.set('TK_VERSION', meson.project_version())
 cargo_env.set('TK_PKGDATADIR', pkgdatadir)
 
+# The window, the session agent it starts, and the command line. They are
+# installed side by side because the window looks for the agent next to itself.
+binaries = ['terminalko', 'terminalko-agent', 'terminalkoctl']
+
 custom_target(
-  'terminalko',
-  output: 'terminalko',
-  command: [cargo_build, '@OUTPUT@', profile],
+  'cargo-build',
+  output: binaries,
+  command: [cargo_build, '@OUTDIR@', profile, binaries],
   env: cargo_env,
   build_by_default: true,
   build_always_stale: true,

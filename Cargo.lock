@@ -731,6 +731,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "terminalko-ctl"
+version = "0.1.0"
+dependencies = [
+ "terminalko-agent",
+ "terminalko-config",
+ "terminalko-proto",
+]
+
+[[package]]
 name = "terminalko-proto"
 version = "0.1.0"
 dependencies = [
