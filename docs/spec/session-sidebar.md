@@ -82,6 +82,11 @@ another session is selected, raises a desktop notification naming the session an
 its exit code. A session the agent is about to restart raises nothing — it will be
 back.
 
+Clicking the notification brings that session up — the only thing anyone wants
+from it — preferring the window that already has it open, and opening a window if
+the application has none left. Looking at the session takes the notification back,
+so a tray does not keep offering something already dealt with.
+
 Notifications are keyed by session, so one that fails repeatedly replaces its own
 notification rather than stacking them up, and are skipped entirely when nothing
 on the session bus can show them.

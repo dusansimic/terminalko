@@ -80,6 +80,14 @@ impl TkApplication {
             gio::ActionEntry::builder("new-window")
                 .activate(|app: &Self, _, _| app.present_window())
                 .build(),
+            gio::ActionEntry::builder("focus-session")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|app: &Self, _, parameter| {
+                    if let Some(id) = parameter.and_then(glib::Variant::str) {
+                        app.focus_session(id);
+                    }
+                })
+                .build(),
             gio::ActionEntry::builder("preferences")
                 .activate(|app: &Self, _, _| app.show_preferences())
                 .build(),
@@ -140,6 +148,33 @@ impl TkApplication {
                 &[&format!("<Control>{position}")],
             );
         }
+    }
+
+    /// Shows a session, preferring the window that already has it open.
+    ///
+    /// Reached by clicking the notification a session raises when it ends, so it
+    /// has to work when the application has been left alone for a while: with no
+    /// window at all, one is opened.
+    fn focus_session(&self, id: &str) {
+        let windows: Vec<TkWindow> = self
+            .windows()
+            .into_iter()
+            .filter_map(|window| window.downcast::<TkWindow>().ok())
+            .collect();
+
+        if let Some(window) = windows.iter().find(|window| window.has_session(id)) {
+            window.focus_session(id);
+            return;
+        }
+
+        if let Some(window) = windows.first() {
+            window.focus_session(id);
+            return;
+        }
+
+        let window = TkWindow::new(self);
+        window.present();
+        window.focus_session(id);
     }
 
     fn show_preferences(&self) {

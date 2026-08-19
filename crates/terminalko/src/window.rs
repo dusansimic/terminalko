@@ -488,6 +488,7 @@ impl TkWindow {
 
         self.update_title();
         self.clear_attention(&id);
+        self.withdraw_exit_notification(&id);
         page.focus_terminal();
     }
 
@@ -530,6 +531,14 @@ impl TkWindow {
             let tab_page = imp.tab_view.page(&page);
             imp.tab_view.set_selected_page(&tab_page);
             page.focus_terminal();
+            return;
+        }
+
+        // An id that is not in the tree would otherwise produce a page for a
+        // session that does not exist, named "Untitled" and unable to start. Ids
+        // arrive from notifications and from other windows, so this is reachable.
+        if !self.knows_session(id) {
+            self.report("that session no longer exists");
             return;
         }
 
@@ -613,6 +622,14 @@ impl TkWindow {
         self.rebuild_sidebar();
     }
 
+    /// Takes back a session's notification once the user has looked at it, so a
+    /// notification tray does not keep offering something already dealt with.
+    fn withdraw_exit_notification(&self, id: &str) {
+        if let Some(application) = self.application() {
+            application.withdraw_notification(&format!("session-exited-{id}"));
+        }
+    }
+
     /// Tells the desktop that a session ended, when the user was not watching it.
     ///
     /// A session ending in front of you needs no notification — the terminal says
@@ -650,9 +667,39 @@ impl TkWindow {
         let notification = gio::Notification::new("Session ended");
         notification.set_body(Some(&body));
 
+        // Clicking it brings the session back up, which is the only thing anyone
+        // wants from such a notification.
+        notification
+            .set_default_action_and_target_value("app.focus-session", Some(&id.to_variant()));
+
         // Keyed by session, so a session that ends repeatedly replaces its own
         // notification instead of stacking them up.
         application.send_notification(Some(&format!("session-exited-{id}")), &notification);
+    }
+
+    /// Presents this window and shows a session, which is what clicking a
+    /// notification does.
+    pub fn focus_session(&self, id: &str) {
+        self.present();
+        self.open_session(id);
+    }
+
+    /// Whether a session is in the stored tree at all.
+    #[must_use]
+    fn knows_session(&self, id: &str) -> bool {
+        self.imp()
+            .store
+            .layout()
+            .sessions()
+            .iter()
+            .any(|session| session.id() == id)
+    }
+
+    /// Whether this window has a page for a session, so a notification can be
+    /// answered by the window already showing it.
+    #[must_use]
+    pub fn has_session(&self, id: &str) -> bool {
+        self.imp().pages.borrow().contains_key(id)
     }
 
     /// Forgets that a session rang, once the user has looked at it.

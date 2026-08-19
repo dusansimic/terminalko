@@ -66,6 +66,17 @@ nothing is left in the backend.
   confirm), and it is configured to ask. Cancelling leaves the page and the
   session exactly as they were.
 
+## Everything persists
+
+Every session is in the configuration, including one created ad hoc with
+`Ctrl+Shift+T`; those simply belong to no folder and appear under *Scratch*.
+
+This is a deliberate departure from the original plan, which had scratch sessions
+exist only in the running window until explicitly saved. Persisting them is
+better: a session is a name, a colour and a place, and losing that because a
+window closed is a worse surprise than finding a session still listed. Deleting
+one is a menu item away.
+
 ## Testing
 
 The model is in `terminalko-config` and has no GTK dependency, so it is tested
