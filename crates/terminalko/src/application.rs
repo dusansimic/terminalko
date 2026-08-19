@@ -29,6 +29,16 @@ mod imp {
     }
 
     impl ApplicationImpl for TkApplication {
+        fn startup(&self) {
+            self.parent_startup();
+
+            // Accent styling needs a display, which exists by the time startup
+            // runs but not when the application is constructed.
+            if let Some(display) = gtk::gdk::Display::default() {
+                crate::accent::install(&display);
+            }
+        }
+
         fn activate(&self) {
             self.parent_activate();
             self.obj().present_window();
@@ -88,6 +98,11 @@ impl TkApplication {
             ("win.select-all", &["<Control><Shift>a"][..]),
             ("win.close", &["<Control><Shift>w"][..]),
             ("win.search", &["<Control><Shift>f"][..]),
+            ("win.session-new", &["<Control><Shift>t"][..]),
+            ("win.folder-new", &["<Control><Shift>d"][..]),
+            ("win.toggle-sidebar", &["F9"][..]),
+            ("win.session-next", &["<Alt>Down"][..]),
+            ("win.session-previous", &["<Alt>Up"][..]),
             ("win.search-next", &["<Control><Shift>g"][..]),
             ("win.search-previous", &["<Control><Shift>h"][..]),
             // Keypad and both plus spellings, as terminals traditionally accept.
@@ -102,6 +117,14 @@ impl TkApplication {
             ("win.zoom-reset", &["<Control>0", "<Control>KP_0"][..]),
         ] {
             self.set_accels_for_action(action, accels);
+        }
+
+        // Ctrl+1 through Ctrl+9 jump to a session by position.
+        for position in 1..=9 {
+            self.set_accels_for_action(
+                &format!("win.session-nth({})", position - 1),
+                &[&format!("<Control>{position}")],
+            );
         }
     }
 

@@ -1,0 +1,47 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $TkPage: Adw.Bin {
+  child: Box {
+    orientation: vertical;
+
+    SearchBar search_bar {
+      show-close-button: true;
+
+      child: Adw.Clamp {
+        maximum-size: 560;
+
+        child: Box {
+          spacing: 6;
+
+          SearchEntry search_entry {
+            hexpand: true;
+            placeholder-text: _("Find in output");
+          }
+
+          Button {
+            icon-name: "go-up-symbolic";
+            tooltip-text: _("Find Previous");
+            action-name: "win.search-previous";
+          }
+
+          Button {
+            icon-name: "go-down-symbolic";
+            tooltip-text: _("Find Next");
+            action-name: "win.search-next";
+          }
+        };
+      };
+    }
+
+    ScrolledWindow {
+      hscrollbar-policy: never;
+      vexpand: true;
+
+      child: $TkTerminal terminal {
+        hexpand: true;
+        vexpand: true;
+      };
+    }
+  };
+}

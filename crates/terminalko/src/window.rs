@@ -1,24 +1,24 @@
-//! The application window: one terminal, for now.
+//! The application window: a session sidebar beside a stack of terminals.
+//!
+//! The sidebar lists **sessions**, not tabs: a configured session appears
+//! whether or not it is running. Pages exist only for running sessions, and the
+//! `AdwTabView` deliberately has no `AdwTabBar` — the sidebar is the only tab
+//! UI. See `docs/spec/session-sidebar.md`.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use terminalko_config::WindowState;
-use vte4::prelude::*;
+use terminalko_config::{Session, SessionKind, Store, WindowState};
 
-use crate::terminal::TkTerminal;
+use crate::accent;
+use crate::page::TkPage;
 
-/// Pasted text longer than this is worth confirming even without newlines: it
-/// is far more than anyone types deliberately.
-const PASTE_GUARD_LENGTH: usize = 1024;
-
-/// Lines of the clipboard shown in the paste confirmation.
-const PASTE_PREVIEW_LINES: usize = 10;
-
-/// Termprop carrying the title the shell asked for. VTE 0.78 replaced the
-/// window-title signal with termprops; the names are C macros in
-/// `vteglobals.h` (`VTE_TERMPROP_XTERM_TITLE`) that the bindings do not export.
-const TERMPROP_XTERM_TITLE: &str = "xterm.title";
+/// Section title for sessions that belong to no folder. Only shown when there
+/// are folders to distinguish them from.
+const SCRATCH_TITLE: &str = "Scratch";
 
 mod imp {
     use super::*;
@@ -27,14 +27,26 @@ mod imp {
     #[template(resource = "/me/dusansimic/terminalko/window.ui")]
     pub struct TkWindow {
         #[template_child]
-        pub terminal: TemplateChild<TkTerminal>,
+        pub split_view: TemplateChild<adw::OverlaySplitView>,
+        #[template_child]
+        pub sidebar: TemplateChild<adw::Sidebar>,
+        #[template_child]
+        pub tab_view: TemplateChild<adw::TabView>,
         #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
-        #[template_child]
-        pub search_bar: TemplateChild<gtk::SearchBar>,
-        #[template_child]
-        pub search_entry: TemplateChild<gtk::SearchEntry>,
+
         pub settings: terminalko_config::Settings,
+        pub store: Store,
+
+        /// Pages for running sessions, by session id.
+        pub pages: RefCell<HashMap<String, TkPage>>,
+        /// Session id for each sidebar row, in display order.
+        pub order: RefCell<Vec<String>>,
+        /// The session a context menu was opened on.
+        pub menu_target: RefCell<Option<String>>,
+        /// Set while the sidebar and the tab view are being brought into
+        /// agreement, so that neither reacts to the other and loops.
+        pub syncing: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -44,9 +56,6 @@ mod imp {
         type ParentType = adw::ApplicationWindow;
 
         fn class_init(klass: &mut Self::Class) {
-            // The template instantiates TkTerminal by name, so its GType has to
-            // exist before the template is parsed.
-            TkTerminal::ensure_type();
             klass.bind_template();
         }
 
@@ -61,12 +70,10 @@ mod imp {
 
             let obj = self.obj();
             obj.setup_actions();
-            obj.setup_search();
+            obj.setup_sidebar();
+            obj.setup_tab_view();
             obj.restore_window_state();
-            obj.watch_terminal();
-
-            self.terminal.spawn_shell(None);
-            self.terminal.grab_focus();
+            obj.load_sessions();
         }
     }
 
@@ -98,31 +105,460 @@ impl TkWindow {
             .build()
     }
 
-    fn terminal(&self) -> TkTerminal {
-        self.imp().terminal.get()
+    fn store(&self) -> Store {
+        self.imp().store.clone()
     }
+
+    /// The page of the selected session, if that session is running.
+    fn selected_page(&self) -> Option<TkPage> {
+        self.imp()
+            .tab_view
+            .selected_page()
+            .map(|page| page.child())
+            .and_then(|child| child.downcast::<TkPage>().ok())
+    }
+
+    /// The session a command applies to: the one whose menu is open, else the
+    /// selected one.
+    fn target_session(&self) -> Option<Session> {
+        let imp = self.imp();
+
+        if let Some(id) = imp.menu_target.borrow().clone() {
+            return Some(imp.store.session(&id));
+        }
+
+        self.selected_session_id().map(|id| imp.store.session(&id))
+    }
+
+    fn selected_session_id(&self) -> Option<String> {
+        let imp = self.imp();
+        let index = imp.sidebar.selected() as usize;
+        imp.order.borrow().get(index).cloned()
+    }
+
+    // -- startup ------------------------------------------------------------
+
+    /// Repairs the tree, makes sure there is something to show, and reopens
+    /// whatever was selected last time.
+    fn load_sessions(&self) {
+        let store = self.store();
+
+        let report = store.tidy();
+        if !report.is_clean() {
+            glib::g_message!(
+                "terminalko",
+                "session tree repaired: {} adopted, {} dangling references dropped",
+                report.adopted,
+                report.dangling
+            );
+        }
+
+        if store.layout().is_empty() {
+            store.create_session(None, "Terminal");
+        }
+
+        self.rebuild_sidebar();
+
+        let last = self.imp().settings.inner().string("last-selected");
+        let to_open = if last.is_empty() {
+            self.imp().order.borrow().first().cloned()
+        } else {
+            Some(last.to_string())
+        };
+
+        if let Some(id) = to_open {
+            self.open_session(&id);
+        }
+    }
+
+    // -- sidebar ------------------------------------------------------------
+
+    fn setup_sidebar(&self) {
+        let imp = self.imp();
+
+        imp.sidebar.connect_activated(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, index| {
+                if window.imp().syncing.get() {
+                    return;
+                }
+                let id = window.imp().order.borrow().get(index as usize).cloned();
+                if let Some(id) = id {
+                    window.open_session(&id);
+                }
+            }
+        ));
+
+        // The menu is built per row so that it can name the session it acts on.
+        imp.sidebar.connect_setup_menu(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |sidebar, item| {
+                let id = item.and_then(|item| window.session_id_for_item(sidebar, item));
+                *window.imp().menu_target.borrow_mut() = id;
+            }
+        ));
+
+        imp.sidebar.set_menu_model(Some(&session_menu()));
+    }
+
+    /// Maps a sidebar item back to a session by finding its flat index.
+    /// `AdwSidebarItem` carries no payload of its own.
+    fn session_id_for_item(
+        &self,
+        sidebar: &adw::Sidebar,
+        item: &adw::SidebarItem,
+    ) -> Option<String> {
+        let items = sidebar.items();
+        let count = items.n_items();
+
+        (0..count)
+            .find(|index| {
+                items
+                    .item(*index)
+                    .and_then(|candidate| candidate.downcast::<adw::SidebarItem>().ok())
+                    .is_some_and(|candidate| &candidate == item)
+            })
+            .and_then(|index| self.imp().order.borrow().get(index as usize).cloned())
+    }
+
+    /// Rebuilds the sidebar from the stored tree.
+    ///
+    /// `AdwSidebarItem` has no setters, so rows are rebuilt rather than
+    /// updated. With tens of sessions that is far cheaper than the bookkeeping
+    /// incremental updates would need.
+    fn rebuild_sidebar(&self) {
+        let imp = self.imp();
+        let layout = imp.store.layout();
+        let running: Vec<String> = imp.pages.borrow().keys().cloned().collect();
+
+        let previously_selected = self.selected_session_id();
+
+        imp.syncing.set(true);
+        imp.sidebar.remove_all();
+
+        let mut order: Vec<String> = Vec::new();
+        let has_folders = !layout.folders.is_empty();
+
+        for (folder, sessions) in &layout.folders {
+            let section = adw::SidebarSection::new();
+            section.set_title(Some(&folder.name()));
+
+            for session in sessions {
+                section.append(self.sidebar_item(session, &running));
+                order.push(session.id().to_owned());
+            }
+
+            imp.sidebar.append(section);
+        }
+
+        if !layout.scratch.is_empty() {
+            let section = adw::SidebarSection::new();
+            if has_folders {
+                section.set_title(Some(SCRATCH_TITLE));
+            }
+
+            for session in &layout.scratch {
+                section.append(self.sidebar_item(session, &running));
+                order.push(session.id().to_owned());
+            }
+
+            imp.sidebar.append(section);
+        }
+
+        *imp.order.borrow_mut() = order;
+
+        // Keep the selection on the same session across a rebuild.
+        let selected = previously_selected.or_else(|| self.running_session_id());
+        if let Some(id) = selected {
+            if let Some(index) = imp.order.borrow().iter().position(|other| *other == id) {
+                imp.sidebar.set_selected(index as u32);
+            }
+        }
+
+        imp.syncing.set(false);
+    }
+
+    fn running_session_id(&self) -> Option<String> {
+        self.selected_page().map(|page| page.session_id())
+    }
+
+    fn sidebar_item(&self, session: &Session, running: &[String]) -> adw::SidebarItem {
+        let imp = self.imp();
+        let colour = imp.store.resolved_colour(session);
+        let is_running = running.iter().any(|id| id == session.id());
+
+        let item = adw::SidebarItem::builder()
+            .title(session.name())
+            .icon_name(session.kind().icon_name())
+            .suffix(&accent::state_dot(colour.as_deref(), is_running))
+            .build();
+
+        if session.kind() != SessionKind::Local {
+            item.set_subtitle(Some(session.kind().nick()));
+        }
+
+        item
+    }
+
+    // -- tab view -----------------------------------------------------------
+
+    fn setup_tab_view(&self) {
+        let imp = self.imp();
+
+        imp.tab_view.connect_selected_page_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.selection_changed()
+        ));
+
+        imp.tab_view.connect_close_page(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, page| {
+                if let Ok(child) = page.child().downcast::<TkPage>() {
+                    window.imp().pages.borrow_mut().remove(&child.session_id());
+                }
+                glib::idle_add_local_once(glib::clone!(
+                    #[weak]
+                    window,
+                    move || window.rebuild_sidebar()
+                ));
+                glib::Propagation::Proceed
+            }
+        ));
+    }
+
+    /// Brings the sidebar, the title and the focus into line with the selected
+    /// page.
+    fn selection_changed(&self) {
+        let imp = self.imp();
+        if imp.syncing.get() {
+            return;
+        }
+
+        let Some(page) = self.selected_page() else {
+            imp.window_title.set_title("Terminalko");
+            self.set_title(Some("Terminalko"));
+            return;
+        };
+
+        let id = page.session_id();
+
+        imp.syncing.set(true);
+        if let Some(index) = imp.order.borrow().iter().position(|other| *other == id) {
+            imp.sidebar.set_selected(index as u32);
+        }
+        imp.syncing.set(false);
+
+        self.update_title();
+        page.focus_terminal();
+    }
+
+    fn update_title(&self) {
+        let imp = self.imp();
+
+        let Some(page) = self.selected_page() else {
+            return;
+        };
+
+        let session = imp.store.session(&page.session_id());
+        let name = session.name();
+        let subtitle = page.shell_title().unwrap_or_default();
+
+        imp.window_title.set_title(&name);
+        imp.window_title.set_subtitle(&subtitle);
+        self.set_title(Some(&name));
+    }
+
+    // -- sessions -----------------------------------------------------------
+
+    /// Selects a session, starting it if it is not running.
+    fn open_session(&self, id: &str) {
+        let imp = self.imp();
+
+        if let Some(page) = imp.pages.borrow().get(id).cloned() {
+            if let Some(tab_page) = imp.tab_view.page(&page).into() {
+                imp.tab_view.set_selected_page(&tab_page);
+            }
+            page.focus_terminal();
+            return;
+        }
+
+        let session = imp.store.session(id);
+
+        // Only local sessions can start yet; the spawn strategies for the other
+        // kinds arrive with the session agent.
+        if session.kind() != SessionKind::Local {
+            self.report(&format!(
+                "{} sessions cannot start yet",
+                session.kind().nick()
+            ));
+            return;
+        }
+
+        let page = TkPage::new(&session);
+        page.set_accent(imp.store.resolved_colour(&session).as_deref());
+
+        page.connect_closure(
+            "exited",
+            false,
+            glib::closure_local!(
+                #[weak(rename_to = window)]
+                self,
+                move |page: TkPage, _status: i32| window.session_exited(&page)
+            ),
+        );
+
+        page.connect_closure(
+            "title-changed",
+            false,
+            glib::closure_local!(
+                #[weak(rename_to = window)]
+                self,
+                move |_page: TkPage| window.update_title()
+            ),
+        );
+
+        let tab_page = imp.tab_view.append(&page);
+        tab_page.set_title(&session.name());
+        tab_page.set_icon(Some(&gio::ThemedIcon::new(session.kind().icon_name())));
+
+        imp.pages.borrow_mut().insert(id.to_owned(), page.clone());
+
+        page.start(&session);
+
+        imp.tab_view.set_selected_page(&tab_page);
+        self.rebuild_sidebar();
+        page.focus_terminal();
+    }
+
+    /// A session's command ended: its page goes away, the session stays
+    /// configured.
+    fn session_exited(&self, page: &TkPage) {
+        let imp = self.imp();
+        imp.pages.borrow_mut().remove(&page.session_id());
+
+        if let Some(tab_page) = imp.tab_view.page(page).into() {
+            imp.tab_view.close_page(&tab_page);
+        }
+
+        self.rebuild_sidebar();
+    }
+
+    /// Closes the page of a session without forgetting the session.
+    fn close_session(&self, id: &str) {
+        let page = self.imp().pages.borrow().get(id).cloned();
+        if let Some(page) = page {
+            self.session_exited(&page);
+        }
+    }
+
+    /// Opens the session at a sidebar position. Out-of-range positions do
+    /// nothing, so Ctrl+9 with three sessions is harmless.
+    fn open_nth_session(&self, index: i32) {
+        let Ok(index) = usize::try_from(index) else {
+            return;
+        };
+
+        let id = self.imp().order.borrow().get(index).cloned();
+        if let Some(id) = id {
+            self.open_session(&id);
+        }
+    }
+
+    /// Moves the selection through the sidebar. Stops at the ends rather than
+    /// wrapping, so holding the key cannot cycle past what you were reading.
+    fn step_session(&self, delta: isize) {
+        let imp = self.imp();
+        let order = imp.order.borrow().clone();
+        if order.is_empty() {
+            return;
+        }
+
+        let current = self
+            .selected_session_id()
+            .and_then(|id| order.iter().position(|other| *other == id))
+            .unwrap_or(0);
+
+        let Some(next) = current.checked_add_signed(delta) else {
+            return;
+        };
+
+        if let Some(id) = order.get(next) {
+            self.open_session(id);
+        }
+    }
+
+    fn report(&self, message: &str) {
+        glib::g_message!("terminalko", "{message}");
+    }
+
+    // -- actions ------------------------------------------------------------
 
     fn setup_actions(&self) {
         self.add_action_entries([
             gio::ActionEntry::builder("copy")
                 .activate(|window: &Self, _, _| {
-                    window.terminal().copy_clipboard_format(vte4::Format::Text);
+                    if let Some(page) = window.selected_page() {
+                        page.copy();
+                    }
                 })
                 .build(),
             gio::ActionEntry::builder("paste")
                 .activate(|window: &Self, _, _| window.paste())
                 .build(),
             gio::ActionEntry::builder("select-all")
-                .activate(|window: &Self, _, _| window.terminal().select_all())
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.select_all();
+                    }
+                })
                 .build(),
             gio::ActionEntry::builder("search")
-                .activate(|window: &Self, _, _| window.start_search())
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.start_search();
+                    }
+                })
                 .build(),
             gio::ActionEntry::builder("search-next")
-                .activate(|window: &Self, _, _| window.terminal().find_next())
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.find_next();
+                    }
+                })
                 .build(),
             gio::ActionEntry::builder("search-previous")
-                .activate(|window: &Self, _, _| window.terminal().find_previous())
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.find_previous();
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("zoom-in")
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.zoom_in();
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("zoom-out")
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.zoom_out();
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("zoom-reset")
+                .activate(|window: &Self, _, _| {
+                    if let Some(page) = window.selected_page() {
+                        page.zoom_reset();
+                    }
+                })
                 .build(),
             gio::ActionEntry::builder("open-link")
                 .parameter_type(Some(glib::VariantTy::STRING))
@@ -140,14 +576,83 @@ impl TkWindow {
                     }
                 })
                 .build(),
-            gio::ActionEntry::builder("zoom-in")
-                .activate(|window: &Self, _, _| window.terminal().zoom_in())
+            gio::ActionEntry::builder("toggle-sidebar")
+                .activate(|window: &Self, _, _| {
+                    let split_view = &window.imp().split_view;
+                    split_view.set_show_sidebar(!split_view.shows_sidebar());
+                })
                 .build(),
-            gio::ActionEntry::builder("zoom-out")
-                .activate(|window: &Self, _, _| window.terminal().zoom_out())
+            gio::ActionEntry::builder("session-new")
+                .activate(|window: &Self, _, _| window.new_session())
                 .build(),
-            gio::ActionEntry::builder("zoom-reset")
-                .activate(|window: &Self, _, _| window.terminal().zoom_reset())
+            gio::ActionEntry::builder("folder-new")
+                .activate(|window: &Self, _, _| window.new_folder())
+                .build(),
+            // Named variants skip the dialog. They exist for scripting and for
+            // the smoke test, and are what a future `terminalkoctl` will drive.
+            gio::ActionEntry::builder("session-new-named")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(name) = parameter.and_then(glib::Variant::str) {
+                        window.create_session(name);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("folder-new-named")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(name) = parameter.and_then(glib::Variant::str) {
+                        window.store().create_folder(name);
+                        window.rebuild_sidebar();
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-open")
+                .activate(|window: &Self, _, _| {
+                    if let Some(session) = window.target_session() {
+                        window.open_session(session.id());
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-nth")
+                .parameter_type(Some(glib::VariantTy::INT32))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(index) = parameter.and_then(glib::Variant::get::<i32>) {
+                        window.open_nth_session(index);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-next")
+                .activate(|window: &Self, _, _| window.step_session(1))
+                .build(),
+            gio::ActionEntry::builder("session-previous")
+                .activate(|window: &Self, _, _| window.step_session(-1))
+                .build(),
+            gio::ActionEntry::builder("session-close")
+                .activate(|window: &Self, _, _| {
+                    if let Some(session) = window.target_session() {
+                        window.close_session(session.id());
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-rename")
+                .activate(|window: &Self, _, _| window.rename_session())
+                .build(),
+            gio::ActionEntry::builder("session-delete")
+                .activate(|window: &Self, _, _| window.delete_session())
+                .build(),
+            gio::ActionEntry::builder("session-move-up")
+                .activate(|window: &Self, _, _| window.shift_session(-1))
+                .build(),
+            gio::ActionEntry::builder("session-move-down")
+                .activate(|window: &Self, _, _| window.shift_session(1))
+                .build(),
+            gio::ActionEntry::builder("session-colour")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    let colour = parameter.and_then(glib::Variant::str).unwrap_or_default();
+                    window.set_session_colour(colour);
+                })
                 .build(),
             gio::ActionEntry::builder("close")
                 .activate(|window: &Self, _, _| window.close())
@@ -155,90 +660,161 @@ impl TkWindow {
         ]);
     }
 
-    /// Mirrors the title the shell reports into the header bar, and closes the
-    /// window when the child exits — the M0 stand-in for session handling.
-    fn watch_terminal(&self) {
-        let terminal = self.terminal();
+    /// Creates a session next to the selection and opens it.
+    fn create_session(&self, name: &str) {
+        let folder = self
+            .selected_session_id()
+            .and_then(|id| self.store().folder_of(&id))
+            .map(|folder| folder.id().to_owned());
 
-        terminal.connect_termprop_changed(
-            None,
-            glib::clone!(
-                #[weak(rename_to = window)]
-                self,
-                move |terminal, name| {
-                    if name == TERMPROP_XTERM_TITLE {
-                        window.update_title(terminal);
-                    }
-                }
-            ),
-        );
+        let session = self.store().create_session(folder.as_deref(), name);
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
 
-        terminal.connect_child_exited(glib::clone!(
+    fn new_session(&self) {
+        glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, status| {
-                if status != 0 {
-                    glib::g_debug!("terminalko", "child exited with status {status}");
-                }
-                window.close();
+            async move {
+                let Some(name) = window.prompt("New Session", "", "_Create").await else {
+                    return;
+                };
+
+                // A new session joins the folder the selection is in, which is
+                // almost always what was meant.
+                window.create_session(&name);
             }
         ));
     }
 
-    fn update_title(&self, terminal: &TkTerminal) {
-        let (title, _length) = terminal.dup_termprop_string(TERMPROP_XTERM_TITLE);
-        let title = title.filter(|title| !title.is_empty());
-        let title = title.as_deref().unwrap_or("Terminalko");
-
-        self.imp().window_title.set_title(title);
-        self.set_title(Some(title));
-    }
-
-    fn setup_search(&self) {
-        let imp = self.imp();
-
-        // Typing narrows as you go; Enter and the buttons step through matches.
-        imp.search_entry.connect_search_changed(glib::clone!(
+    fn new_folder(&self) {
+        glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |entry| window.terminal().find(entry.text().as_str())
+            async move {
+                let Some(name) = window.prompt("New Folder", "", "_Create").await else {
+                    return;
+                };
+                window.store().create_folder(&name);
+                window.rebuild_sidebar();
+            }
         ));
-
-        imp.search_entry.connect_activate(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.terminal().find_next()
-        ));
-
-        // Escape in the entry closes the bar and gives the terminal its keys
-        // back, which is where the user was working.
-        imp.search_entry.connect_stop_search(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_| window.stop_search()
-        ));
-
-        imp.search_bar.set_key_capture_widget(None::<&gtk::Widget>);
     }
 
-    fn start_search(&self) {
-        let imp = self.imp();
-        imp.search_bar.set_search_mode(true);
-        imp.search_entry.grab_focus();
+    fn rename_session(&self) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let Some(name) = window
+                    .prompt("Rename Session", &session.name(), "_Rename")
+                    .await
+                else {
+                    return;
+                };
+
+                session.set_name(&name);
+                window.rebuild_sidebar();
+                window.update_title();
+            }
+        ));
     }
 
-    fn stop_search(&self) {
-        let imp = self.imp();
-        imp.search_bar.set_search_mode(false);
-        self.terminal().find("");
-        self.terminal().grab_focus();
+    fn delete_session(&self) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let name = session.name();
+                if !window.confirm_delete(&name).await {
+                    return;
+                }
+
+                window.close_session(session.id());
+                window.store().delete_session(session.id());
+                window.rebuild_sidebar();
+            }
+        ));
+    }
+
+    fn shift_session(&self, delta: isize) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        if self.store().shift_session(session.id(), delta) {
+            self.rebuild_sidebar();
+        }
+    }
+
+    fn set_session_colour(&self, colour: &str) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        session.set_colour((!colour.is_empty()).then_some(colour));
+
+        if let Some(page) = self.imp().pages.borrow().get(session.id()) {
+            page.set_accent(self.store().resolved_colour(&session).as_deref());
+        }
+
+        self.rebuild_sidebar();
+    }
+
+    // -- dialogs ------------------------------------------------------------
+
+    async fn prompt(&self, heading: &str, initial: &str, confirm: &str) -> Option<String> {
+        let entry = gtk::Entry::builder()
+            .text(initial)
+            .activates_default(true)
+            .build();
+
+        let dialog = adw::AlertDialog::new(Some(heading), None);
+        dialog.set_extra_child(Some(&entry));
+        dialog.add_responses(&[("cancel", "_Cancel"), ("confirm", confirm)]);
+        dialog.set_response_appearance("confirm", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("confirm"));
+        dialog.set_close_response("cancel");
+
+        if dialog.choose_future(Some(self)).await != "confirm" {
+            return None;
+        }
+
+        let name = entry.text().trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
+
+    async fn confirm_delete(&self, name: &str) -> bool {
+        let dialog = adw::AlertDialog::new(
+            Some(&format!("Delete “{name}”?")),
+            Some("Its settings are removed. Anything running in it stops."),
+        );
+        dialog.add_responses(&[("cancel", "_Cancel"), ("delete", "_Delete")]);
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+
+        dialog.choose_future(Some(self)).await == "delete"
     }
 
     /// Pastes, asking first when the clipboard holds something that would run
     /// as more than one command.
     fn paste(&self) {
+        let Some(page) = self.selected_page() else {
+            return;
+        };
+
         if !self.imp().settings.paste_guard() {
-            self.terminal().paste_clipboard();
+            page.paste();
             return;
         }
 
@@ -257,7 +833,7 @@ impl TkWindow {
                 if !needs_confirmation(&text) || window.confirm_paste(&text).await {
                     // VTE performs the paste itself so that bracketed-paste
                     // framing is applied exactly as the shell expects.
-                    window.terminal().paste_clipboard();
+                    page.paste();
                 }
             }
         ));
@@ -290,6 +866,8 @@ impl TkWindow {
         });
     }
 
+    // -- window state -------------------------------------------------------
+
     fn restore_window_state(&self) {
         let state = self.imp().settings.window_state();
         self.set_default_size(state.width, state.height);
@@ -299,14 +877,70 @@ impl TkWindow {
     }
 
     fn save_window_state(&self) {
+        let imp = self.imp();
         let (width, height) = self.default_size();
-        self.imp().settings.set_window_state(WindowState {
+
+        imp.settings.set_window_state(WindowState {
             width,
             height,
             maximised: self.is_maximized(),
         });
+
+        let selected = self.selected_session_id().unwrap_or_default();
+        if let Err(error) = imp.settings.inner().set_string("last-selected", &selected) {
+            glib::g_warning!("terminalko", "could not save the selected session: {error}");
+        }
     }
 }
+
+/// The context menu for a session row.
+fn session_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+
+    let section = gio::Menu::new();
+    section.append(Some("_Open"), Some("win.session-open"));
+    section.append(Some("_Close"), Some("win.session-close"));
+    menu.append_section(None, &section);
+
+    let section = gio::Menu::new();
+    section.append(Some("_Rename…"), Some("win.session-rename"));
+    section.append_submenu(Some("Set _Colour"), &colour_menu());
+    section.append(Some("Move _Up"), Some("win.session-move-up"));
+    section.append(Some("Move _Down"), Some("win.session-move-down"));
+    menu.append_section(None, &section);
+
+    let section = gio::Menu::new();
+    section.append(Some("_Delete…"), Some("win.session-delete"));
+    menu.append_section(None, &section);
+
+    menu
+}
+
+fn colour_menu() -> gio::Menu {
+    let menu = gio::Menu::new();
+
+    let none = gio::MenuItem::new(Some("None"), None);
+    none.set_action_and_target_value(Some("win.session-colour"), Some(&"".to_variant()));
+    menu.append_item(&none);
+
+    for colour in accent::ACCENTS {
+        let item = gio::MenuItem::new(Some(colour.name), None);
+        item.set_action_and_target_value(
+            Some("win.session-colour"),
+            Some(&colour.name.to_variant()),
+        );
+        menu.append_item(&item);
+    }
+
+    menu
+}
+
+/// Pasted text longer than this is worth confirming even without newlines: it
+/// is far more than anyone types deliberately.
+const PASTE_GUARD_LENGTH: usize = 1024;
+
+/// Lines of the clipboard shown in the paste confirmation.
+const PASTE_PREVIEW_LINES: usize = 10;
 
 /// Whether pasting this text deserves a confirmation: anything spanning lines
 /// can run commands the user did not read, and anything very long is unlikely

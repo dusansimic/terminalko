@@ -6,71 +6,90 @@ template $TkWindow: Adw.ApplicationWindow {
   width-request: 360;
   height-request: 294;
 
-  content: Adw.ToolbarView {
-    [top]
-    Adw.HeaderBar {
-      title-widget: Adw.WindowTitle window_title {
-        title: _("Terminalko");
-      };
+  content: Adw.OverlaySplitView split_view {
+    sidebar-width-fraction: 0.22;
+    max-sidebar-width: 320;
 
-      [end]
-      MenuButton {
-        primary: true;
-        icon-name: "open-menu-symbolic";
-        tooltip-text: _("Main Menu");
-        menu-model: primary_menu;
+    sidebar: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {
+        show-title: false;
+
+        [start]
+        MenuButton {
+          icon-name: "list-add-symbolic";
+          tooltip-text: _("New Session or Folder");
+          menu-model: new_menu;
+        }
+
+        [end]
+        MenuButton {
+          primary: true;
+          icon-name: "open-menu-symbolic";
+          tooltip-text: _("Main Menu");
+          menu-model: primary_menu;
+        }
       }
-    }
 
-    [top]
-    SearchBar search_bar {
-      show-close-button: true;
-
-      child: Adw.Clamp {
-        maximum-size: 560;
-
-        child: Box {
-          spacing: 6;
-
-          SearchEntry search_entry {
-            hexpand: true;
-            placeholder-text: _("Find in output");
-          }
-
-          Button {
-            icon-name: "go-up-symbolic";
-            tooltip-text: _("Find Previous");
-            action-name: "win.search-previous";
-          }
-
-          Button {
-            icon-name: "go-down-symbolic";
-            tooltip-text: _("Find Next");
-            action-name: "win.search-next";
-          }
+      content: Adw.Sidebar sidebar {
+        placeholder: Adw.StatusPage {
+          icon-name: "utilities-terminal-symbolic";
+          title: _("No Sessions");
+          description: _("Create a session to get started.");
         };
       };
-    }
+    };
 
-    content: ScrolledWindow {
-      hscrollbar-policy: never;
+    content: Adw.ToolbarView {
+      [top]
+      Adw.HeaderBar {
+        [start]
+        ToggleButton sidebar_button {
+          icon-name: "sidebar-show-symbolic";
+          tooltip-text: _("Toggle Sidebar");
+          active: bind split_view.show-sidebar bidirectional;
+        }
 
-      child: $TkTerminal terminal {
-        hexpand: true;
-        vexpand: true;
-      };
+        title-widget: Adw.WindowTitle window_title {
+          title: _("Terminalko");
+        };
+
+        [end]
+        Button {
+          icon-name: "edit-find-symbolic";
+          tooltip-text: _("Find in Output");
+          action-name: "win.search";
+        }
+      }
+
+      content: Adw.TabView tab_view {};
     };
   };
+
+  Adw.Breakpoint {
+    condition ("max-width: 700sp")
+
+    setters {
+      split_view.collapsed: true;
+    }
+  }
+}
+
+menu new_menu {
+  section {
+    item {
+      label: _("New _Session");
+      action: "win.session-new";
+    }
+
+    item {
+      label: _("New _Folder");
+      action: "win.folder-new";
+    }
+  }
 }
 
 menu primary_menu {
-  section {
-    item {
-      label: _("_New Window");
-      action: "app.new-window";
-    }
-  }
-
   section {
     item {
       label: _("_Find…");
@@ -79,6 +98,11 @@ menu primary_menu {
   }
 
   section {
+    item {
+      label: _("_New Window");
+      action: "app.new-window";
+    }
+
     item {
       label: _("_About Terminalko");
       action: "app.about";

@@ -401,18 +401,33 @@ impl TkTerminal {
         self.settings().set_font_scale(ZOOM_DEFAULT);
     }
 
-    /// Spawns the user's shell. Failures are written into the terminal itself,
-    /// which is where the user is already looking.
+    /// Spawns the user's shell.
     pub fn spawn_shell(&self, working_directory: Option<&str>) {
         let shell = default_shell();
+        self.spawn(&[shell.as_str()], working_directory);
+    }
+
+    /// Spawns a specific command, falling back to the shell when it is empty so
+    /// that a half-configured session still opens something usable.
+    pub fn spawn_command(&self, argv: &[&str], working_directory: Option<&str>) {
+        if argv.is_empty() {
+            self.spawn_shell(working_directory);
+        } else {
+            self.spawn(argv, working_directory);
+        }
+    }
+
+    /// Failures are written into the terminal itself, which is where the user is
+    /// already looking.
+    fn spawn(&self, argv: &[&str], working_directory: Option<&str>) {
         let environment = spawn_environment();
         let environment: Vec<&str> = environment.iter().map(String::as_str).collect();
-        let failed_shell = shell.clone();
+        let program = argv.first().copied().unwrap_or("the shell").to_owned();
 
         self.spawn_async(
             vte4::PtyFlags::DEFAULT,
             working_directory,
-            &[shell.as_str()],
+            argv,
             &environment,
             glib::SpawnFlags::DEFAULT,
             || {},
@@ -425,10 +440,8 @@ impl TkTerminal {
                     if let Err(error) = result {
                         glib::g_warning!("terminalko", "spawn failed: {error}");
                         terminal.feed(
-                            format!(
-                                "\r\n\x1b[1;31mCould not start {failed_shell}\x1b[0m: {error}\r\n"
-                            )
-                            .as_bytes(),
+                            format!("\r\n\x1b[1;31mCould not start {program}\x1b[0m: {error}\r\n")
+                                .as_bytes(),
                         );
                     }
                 }
@@ -437,8 +450,8 @@ impl TkTerminal {
     }
 }
 
-/// The user's shell. A passwd lookup for users whose `SHELL` is unset comes
-/// with the session model in M2; `/bin/sh` is guaranteed to exist meanwhile.
+/// The user's shell. Looking the shell up in the passwd database when `SHELL`
+/// is unset is still to do; `/bin/sh` is guaranteed to exist meanwhile.
 fn default_shell() -> String {
     std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
 }

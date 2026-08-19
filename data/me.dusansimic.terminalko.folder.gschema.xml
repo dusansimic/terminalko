@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+
+  <!-- Relocatable: one instance per folder, at
+       /me/dusansimic/terminalko/folders/UUID/ -->
+  <schema id="me.dusansimic.terminalko.folder">
+
+    <key name="name" type="s">
+      <default>''</default>
+      <summary>Folder name</summary>
+      <description>Shown as the section title in the session sidebar.</description>
+    </key>
+
+    <key name="colour" type="s">
+      <default>''</default>
+      <summary>Accent colour name</summary>
+      <description>
+        Inherited by sessions in this folder that have no colour of their own.
+      </description>
+    </key>
+
+    <key name="sessions" type="as">
+      <default>[]</default>
+      <summary>Ordered session identifiers</summary>
+      <description>
+        UUIDs of the sessions in this folder, in display order. Membership lives
+        here and nowhere else.
+      </description>
+    </key>
+
+  </schema>
+</schemalist>

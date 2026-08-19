@@ -9,15 +9,18 @@ Built on [VTE](https://gitlab.gnome.org/GNOME/vte) with GTK 4 and libadwaita.
 
 ## Status
 
-**M1 in progress.** A working single terminal: spawns your shell, tracks the
-title via VTE termprops, copy/paste/select-all, saved geometry, four colour
-palettes with day/night schemes following the desktop preference, zoom, link
-recognition with a context menu, output search, a paste guard, and drag-and-drop
-of files and text. The session sidebar, the session agent and persistence land in
-M2–M3.
+**M2 landed.** Sessions in a vertical sidebar with folders, accent colours,
+saved layout, plus a working terminal underneath: four colour palettes with
+day/night schemes following the desktop preference, zoom, link recognition with a
+context menu, per-session output search, a paste guard, and drag-and-drop of
+files and text.
+
+Still to come: the session agent and persistent sessions (M3), the session types
+below (M4), and preferences (M5). Sessions whose type is not `local` refuse to
+start until M4.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
-hyperlinks, search/paste/drop.
+hyperlinks, search/paste/drop, the session model, the session sidebar.
 
 | Keys | |
 |---|---|
@@ -25,6 +28,10 @@ hyperlinks, search/paste/drop.
 | `Ctrl+Shift+F` | find in output (`Ctrl+Shift+G` / `H` for next / previous) |
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
 | `Ctrl+Shift+N` / `W` | new window, close window |
+| `Ctrl+Shift+T` / `D` | new session, new folder |
+| `Ctrl+1`…`Ctrl+9` | jump to a session by position |
+| `Alt+Up` / `Alt+Down` | previous / next session |
+| `F9` | show or hide the sidebar |
 | `Ctrl`-click | open the link under the pointer |
 
 ## Build dependencies (Fedora 44)
@@ -81,7 +88,7 @@ meson install -C build
 | Path | What it is |
 |---|---|
 | `crates/terminalko` | GUI binary — application, window, terminal widget |
-| `crates/terminalko-config` | GSettings access, shared with the future agent and CLI |
+| `crates/terminalko-config` | GSettings access and the session model, shared with the future agent and CLI |
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
 | `data/` | GSettings schema, desktop entry, AppStream metainfo, icons |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
@@ -94,6 +101,14 @@ in GSettings under `/me/dusansimic/terminalko/`, and the GUI is the only writer.
 
 ```sh
 dconf dump /me/dusansimic/terminalko/     # inspect or back up
+```
+
+Folders and sessions are relocatable schema instances keyed by UUID, so they are
+scriptable too:
+
+```sh
+gsettings get me.dusansimic.terminalko sessions
+gsettings get me.dusansimic.terminalko.session:/me/dusansimic/terminalko/sessions/UUID/ name
 ```
 
 ## Licence

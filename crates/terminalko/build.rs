@@ -18,7 +18,6 @@ fn main() {
     emit_constants();
     let ui_dir = compile_blueprints(&repo_root, &out_dir);
     compile_resources(&repo_root, &ui_dir, &out_dir);
-    compile_schemas(&repo_root, &out_dir);
 }
 
 /// Values meson overrides at build time. The defaults keep a bare `cargo run`
@@ -84,31 +83,4 @@ fn compile_resources(repo_root: &Path, ui_dir: &Path, out_dir: &Path) {
         .status()
         .expect("glib-compile-resources not found: dnf install glib2-devel");
     assert!(status.success(), "glib-compile-resources failed");
-}
-
-/// Compiles the schema into OUT_DIR/schemas. `main` points
-/// GSETTINGS_SCHEMA_DIR there in debug builds; installed builds use the
-/// system schema that meson installs.
-fn compile_schemas(repo_root: &Path, out_dir: &Path) {
-    let data_dir = repo_root.join("data");
-    let schema_dir = out_dir.join("schemas");
-    fs::create_dir_all(&schema_dir).expect("create OUT_DIR/schemas");
-
-    for entry in fs::read_dir(&data_dir).expect("read data/") {
-        let path = entry.expect("read data/ entry").path();
-        if path.file_name().is_some_and(|name| {
-            name.to_str()
-                .is_some_and(|name| name.ends_with(".gschema.xml"))
-        }) {
-            println!("cargo::rerun-if-changed={}", path.display());
-            let dest = schema_dir.join(path.file_name().expect("schema has a file name"));
-            fs::copy(&path, &dest).expect("copy schema into OUT_DIR");
-        }
-    }
-
-    let status = Command::new("glib-compile-schemas")
-        .arg(&schema_dir)
-        .status()
-        .expect("glib-compile-schemas not found: dnf install glib2-devel");
-    assert!(status.success(), "glib-compile-schemas failed");
 }

@@ -7,6 +7,17 @@
 
 use gio::prelude::*;
 
+pub mod session;
+
+pub use session::{Folder, Layout, RestartPolicy, Session, SessionKind, Store, TidyReport};
+
+/// Directory holding the schemas compiled by this crate's build script.
+///
+/// Installed builds read schemas from the system search path; an uninstalled
+/// build has none, and GLib treats a missing schema as fatal, so the binary
+/// points `GSETTINGS_SCHEMA_DIR` here first.
+pub const DEV_SCHEMA_DIR: &str = concat!(env!("OUT_DIR"), "/schemas");
+
 /// Schema ID. Deliberately independent of the application ID: a development
 /// build (`me.dusansimic.terminalko.Devel`) shares preferences with the
 /// installed one rather than starting from defaults every time.

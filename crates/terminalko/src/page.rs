@@ -1,0 +1,239 @@
+//! One session's page: its terminal and its own search bar.
+//!
+//! Search state belongs to the session rather than the window, so switching
+//! sessions does not disturb what you were looking for.
+
+use std::cell::RefCell;
+
+use adw::prelude::*;
+use adw::subclass::prelude::*;
+use gtk::glib;
+use terminalko_config::Session;
+use vte4::prelude::*;
+
+use crate::accent;
+use crate::terminal::TkTerminal;
+
+mod imp {
+    use std::sync::OnceLock;
+
+    use glib::subclass::Signal;
+
+    use super::*;
+
+    #[derive(Debug, Default, gtk::CompositeTemplate)]
+    #[template(resource = "/me/dusansimic/terminalko/page.ui")]
+    pub struct TkPage {
+        #[template_child]
+        pub terminal: TemplateChild<TkTerminal>,
+        #[template_child]
+        pub search_bar: TemplateChild<gtk::SearchBar>,
+        #[template_child]
+        pub search_entry: TemplateChild<gtk::SearchEntry>,
+        pub session_id: RefCell<String>,
+        /// CSS class currently applied, so it can be removed when the accent
+        /// changes.
+        pub accent_class: RefCell<Option<String>>,
+    }
+
+    #[glib::object_subclass]
+    impl ObjectSubclass for TkPage {
+        const NAME: &'static str = "TkPage";
+        type Type = super::TkPage;
+        type ParentType = adw::Bin;
+
+        fn class_init(klass: &mut Self::Class) {
+            TkTerminal::ensure_type();
+            klass.bind_template();
+        }
+
+        fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
+            obj.init_template();
+        }
+    }
+
+    impl ObjectImpl for TkPage {
+        fn signals() -> &'static [Signal] {
+            static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
+            SIGNALS.get_or_init(|| {
+                vec![
+                    // The child process ended; the window decides what that
+                    // means for the session.
+                    Signal::builder("exited")
+                        .param_types([i32::static_type()])
+                        .build(),
+                    // The shell reported a new title.
+                    Signal::builder("title-changed").build(),
+                ]
+            })
+        }
+
+        fn constructed(&self) {
+            self.parent_constructed();
+            self.obj().setup();
+        }
+    }
+
+    impl WidgetImpl for TkPage {}
+    impl BinImpl for TkPage {}
+}
+
+glib::wrapper! {
+    pub struct TkPage(ObjectSubclass<imp::TkPage>)
+        @extends adw::Bin, gtk::Widget,
+        @implements gtk::Accessible, gtk::Buildable, gtk::ConstraintTarget;
+}
+
+impl TkPage {
+    #[must_use]
+    pub fn new(session: &Session) -> Self {
+        let page: Self = glib::Object::new();
+        page.imp().session_id.replace(session.id().to_owned());
+        page.add_css_class("tk-page");
+        page
+    }
+
+    #[must_use]
+    pub fn session_id(&self) -> String {
+        self.imp().session_id.borrow().clone()
+    }
+
+    #[must_use]
+    pub fn terminal(&self) -> TkTerminal {
+        self.imp().terminal.get()
+    }
+
+    /// The title the shell last reported, if any.
+    #[must_use]
+    pub fn shell_title(&self) -> Option<String> {
+        let (title, _length) = self
+            .terminal()
+            .dup_termprop_string(crate::TERMPROP_XTERM_TITLE);
+        title
+            .map(|title| title.to_string())
+            .filter(|title| !title.is_empty())
+    }
+
+    /// Starts the session's command, or its shell.
+    pub fn start(&self, session: &Session) {
+        let command = session.command();
+        let cwd = session.cwd();
+
+        if command.is_empty() {
+            self.terminal().spawn_shell(cwd.as_deref());
+        } else {
+            let arguments: Vec<&str> = command.iter().map(String::as_str).collect();
+            self.terminal().spawn_command(&arguments, cwd.as_deref());
+        }
+    }
+
+    /// Applies a named accent, replacing any previous one.
+    pub fn set_accent(&self, accent: Option<&str>) {
+        let mut held = self.imp().accent_class.borrow_mut();
+
+        if let Some(previous) = held.take() {
+            self.remove_css_class(&previous);
+        }
+
+        if let Some(class) = accent::css_class(accent) {
+            self.add_css_class(&class);
+            *held = Some(class);
+        }
+    }
+
+    pub fn start_search(&self) {
+        let imp = self.imp();
+        imp.search_bar.set_search_mode(true);
+        imp.search_entry.grab_focus();
+    }
+
+    pub fn stop_search(&self) {
+        let imp = self.imp();
+        imp.search_bar.set_search_mode(false);
+        self.terminal().find("");
+        self.terminal().grab_focus();
+    }
+
+    pub fn find_next(&self) {
+        self.terminal().find_next();
+    }
+
+    pub fn find_previous(&self) {
+        self.terminal().find_previous();
+    }
+
+    pub fn copy(&self) {
+        self.terminal().copy_clipboard_format(vte4::Format::Text);
+    }
+
+    pub fn paste(&self) {
+        self.terminal().paste_clipboard();
+    }
+
+    pub fn select_all(&self) {
+        self.terminal().select_all();
+    }
+
+    pub fn zoom_in(&self) {
+        self.terminal().zoom_in();
+    }
+
+    pub fn zoom_out(&self) {
+        self.terminal().zoom_out();
+    }
+
+    pub fn zoom_reset(&self) {
+        self.terminal().zoom_reset();
+    }
+
+    pub fn focus_terminal(&self) {
+        self.terminal().grab_focus();
+    }
+
+    fn setup(&self) {
+        let imp = self.imp();
+
+        imp.search_entry.connect_search_changed(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |entry| page.terminal().find(entry.text().as_str())
+        ));
+
+        imp.search_entry.connect_activate(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| page.find_next()
+        ));
+
+        imp.search_entry.connect_stop_search(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| page.stop_search()
+        ));
+
+        // Leaving key-capture-widget unset is deliberate: it would route
+        // terminal keystrokes into the search entry.
+        imp.search_bar.set_key_capture_widget(None::<&gtk::Widget>);
+
+        let terminal = self.terminal();
+
+        terminal.connect_termprop_changed(
+            None,
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |_, name| {
+                    if name == crate::TERMPROP_XTERM_TITLE {
+                        page.emit_by_name::<()>("title-changed", &[]);
+                    }
+                }
+            ),
+        );
+
+        terminal.connect_child_exited(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_, status| page.emit_by_name::<()>("exited", &[&status])
+        ));
+    }
+}

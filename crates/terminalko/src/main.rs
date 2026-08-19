@@ -1,7 +1,9 @@
 //! Terminalko — a terminal emulator organised around sessions.
 
+mod accent;
 mod application;
 mod matcher;
+mod page;
 mod palette;
 mod shell;
 mod terminal;
@@ -19,6 +21,11 @@ pub const VERSION: &str = env!("TK_VERSION");
 /// template paths do not change between development and release builds.
 pub const RESOURCE_PATH: &str = "/me/dusansimic/terminalko";
 
+/// Termprop carrying the title the shell asked for. VTE 0.78 replaced the
+/// window-title signal with termprops; the names are C macros in
+/// `vteglobals.h` (`VTE_TERMPROP_XTERM_TITLE`) that the bindings do not export.
+pub const TERMPROP_XTERM_TITLE: &str = "xterm.title";
+
 fn main() -> glib::ExitCode {
     #[cfg(debug_assertions)]
     use_uninstalled_schemas();
@@ -33,13 +40,13 @@ fn main() -> glib::ExitCode {
 }
 
 /// An uninstalled build has no compiled schema on the system search path, and
-/// GLib aborts on a missing schema. `build.rs` compiles one into `OUT_DIR`;
-/// point GLib at it before anything touches GSettings.
+/// GLib aborts on a missing schema. The config crate's build script compiles
+/// one; point GLib at it before anything touches GSettings.
 #[cfg(debug_assertions)]
 fn use_uninstalled_schemas() {
     use std::ffi::OsString;
 
-    let mut dirs = OsString::from(concat!(env!("OUT_DIR"), "/schemas"));
+    let mut dirs = OsString::from(terminalko_config::DEV_SCHEMA_DIR);
     if let Some(existing) = std::env::var_os("GSETTINGS_SCHEMA_DIR") {
         dirs.push(":");
         dirs.push(existing);

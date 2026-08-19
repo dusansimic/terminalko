@@ -152,6 +152,16 @@
       </description>
     </key>
 
+    <key name="sessions" type="as">
+      <default>[]</default>
+      <summary>Every session identifier</summary>
+      <description>
+        Index of all sessions that exist. Needed because GSettings cannot
+        enumerate relocatable schema instances, and it lets a session orphaned by
+        a crash be found and adopted rather than left behind in dconf.
+      </description>
+    </key>
+
     <key name="scratch-sessions" type="as">
       <default>[]</default>
       <summary>Ordered unfiled session identifiers</summary>

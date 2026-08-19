@@ -21,7 +21,13 @@ cd "$(dirname "$0")/.."
 root="$PWD"
 
 cargo build -q
-schema_dir="$root/$(find target/debug/build -type d -name schemas -path '*terminalko*' | head -1)"
+# The config crate compiles the schemas; matching '*terminalko*' would also
+# match a stale directory left by an older layout of the build scripts.
+schema_dir="$root/$(find target/debug/build -type d -name schemas -path '*terminalko-config-*' | head -1)"
+if [ ! -f "$schema_dir/gschemas.compiled" ]; then
+  echo "FAIL: no compiled schemas at $schema_dir"
+  exit 1
+fi
 config_dir="$(mktemp -d)"
 trap 'rm -rf "$config_dir"' EXIT
 
@@ -39,6 +45,13 @@ export GTK_A11Y=none
 
 bus=me.dusansimic.terminalko.Devel
 failures=0
+
+# Written before the application starts. The keyfile backend does not reliably
+# report changes to a file that did not exist when the application read it, and
+# a paste-guard that is still on would open a modal dialog that blocks the
+# window from closing later in this script. The guard's logic is unit-tested.
+gsettings set me.dusansimic.terminalko paste-guard false
+gsettings set me.dusansimic.terminalko font-scale 1.0
 
 idle="$config_dir/idle-shell.sh"
 printf '#!/bin/sh\nsleep 20\n' > "$idle"
@@ -98,6 +111,68 @@ for action in search search-next search-previous select-all copy paste; do
   echo "ok: $action"
 done
 
+# --- the session tree ---------------------------------------------------------
+
+schema=me.dusansimic.terminalko
+session_schema=me.dusansimic.terminalko.session
+folder_schema=me.dusansimic.terminalko.folder
+tree=/me/dusansimic/terminalko
+
+check() {
+  if [ "$2" = "$3" ]; then
+    echo "ok: $1"
+  else
+    echo "FAIL: $1 — got [$2], expected [$3]"
+    failures=$((failures + 1))
+  fi
+}
+
+session_key() {
+  gsettings get "$session_schema:$tree/sessions/$1/" "$2"
+}
+
+# A first run must leave something usable behind, not an empty window.
+first_run_count=$(gsettings get $schema sessions | tr ',' '\n' | grep -c "'" || true)
+check "first run created a session" "$first_run_count" "1"
+
+activate_with_string() {
+  gdbus call --session --dest "$bus" --object-path "$window" \
+    --method org.gtk.Actions.Activate "$1" "[<'$2'>]" "{}" >/dev/null
+}
+
+activate_with_string folder-new-named "Work"
+folders=$(gsettings get $schema folders | tr -d "[]' " )
+check "folder created" "$(printf '%s' "$folders" | grep -c '.')" "1"
+folder_name=$(gsettings get "$folder_schema:$tree/folders/$folders/" name)
+check "folder name stored" "$folder_name" "'Work'"
+
+activate_with_string session-new-named "Smoke"
+sleep 0.5
+
+# The new session is the selected one; find it by name in the index.
+smoke_id=""
+for id in $(gsettings get $schema sessions | tr -d "[]'," ); do
+  if [ "$(session_key "$id" name)" = "'Smoke'" ]; then
+    smoke_id="$id"
+  fi
+done
+
+if [ -z "$smoke_id" ]; then
+  echo "FAIL: the created session is not in the index"
+  failures=$((failures + 1))
+else
+  echo "ok: session created and indexed"
+
+  activate_with_string session-colour "cyan"
+  check "colour stored" "$(session_key "$smoke_id" colour)" "'cyan'"
+
+  activate_with_string session-colour ""
+  check "colour cleared" "$(session_key "$smoke_id" colour)" "''"
+
+  activate session-close
+  echo "ok: session-close"
+fi
+
 # The paste guard reads the clipboard asynchronously; give it a moment to run.
 sleep 1
 
@@ -106,12 +181,59 @@ if ! kill -0 $app 2>/dev/null; then
   failures=$((failures + 1))
 fi
 
-kill $app 2>/dev/null || true
+sessions_before=$(gsettings get $schema sessions)
+
+# Close through the action rather than a signal, so the window's close handler
+# runs and saves what it is supposed to save.
+activate close
 wait $app 2>/dev/null || true
 
 if [ -s "$config_dir/err" ]; then
   echo "FAIL: stderr was not empty:"
   cat "$config_dir/err"
+  failures=$((failures + 1))
+fi
+
+last_selected=$(gsettings get $schema last-selected)
+if [ "$last_selected" = "''" ]; then
+  echo "FAIL: the selected session was not remembered"
+  failures=$((failures + 1))
+else
+  echo "ok: selected session remembered"
+fi
+
+# --- restart: the tree must come back exactly as it was ----------------------
+
+SHELL="$idle" G_DEBUG=fatal-warnings "$root/target/debug/terminalko" \
+  >>"$config_dir/out" 2>"$config_dir/err2" &
+app=$!
+
+window=""
+i=0
+while [ $i -lt 50 ]; do
+  window=$(gdbus introspect --session --dest "$bus" \
+    --object-path /me/dusansimic/terminalko/Devel/window --recurse 2>/dev/null |
+    grep -oE "node /me/dusansimic/terminalko/Devel/window/[0-9]+" | head -1 | awk '{print $2}')
+  [ -n "$window" ] && break
+  i=$((i + 1))
+  sleep 0.2
+done
+
+if [ -z "$window" ]; then
+  echo "FAIL: the window did not come back after a restart"
+  failures=$((failures + 1))
+else
+  check "the session tree survived a restart" "$(gsettings get $schema sessions)" "$sessions_before"
+  # A second run must not invent another default session.
+  check "no duplicate default session" "$(gsettings get $schema sessions)" "$sessions_before"
+fi
+
+kill $app 2>/dev/null || true
+wait $app 2>/dev/null || true
+
+if [ -s "$config_dir/err2" ]; then
+  echo "FAIL: stderr was not empty on the second run:"
+  cat "$config_dir/err2"
   failures=$((failures + 1))
 fi
 
