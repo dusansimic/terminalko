@@ -15,11 +15,16 @@ day/night schemes following the desktop preference, zoom, link recognition with 
 context menu, per-session output search, a paste guard, and drag-and-drop of
 files and text.
 
-**M3 in progress.** The session agent's mechanism is built and tested — pty
-ownership, descriptor passing over `SCM_RIGHTS`, the replay ring, and a child
-that provably keeps running after the window holding its terminal lets go. Its
-socket server, restart policy and idle exit are next, after which the window
-stops spawning children itself.
+**M3 in progress.** `terminalko-agent` works: it owns the pseudo-terminals,
+speaks a framed CBOR protocol over a unix socket, passes pty descriptors with
+`SCM_RIGHTS`, replays output buffered while nothing was attached, restarts
+sessions with backoff, autostarts those configured for it, allows only one agent
+per user, and exits by itself once it has no windows and no sessions. Ten
+end-to-end tests drive the real binary, including a session that survives its
+window disconnecting entirely.
+
+**The window does not use it yet** — it still spawns its own children. That
+switch, and `terminalkoctl`, are what remain of M3.
 
 Still to come: the session types below (M4) and preferences (M5). Sessions whose
 type is not `local` refuse to start until M4.

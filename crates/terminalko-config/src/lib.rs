@@ -179,6 +179,12 @@ impl Settings {
     }
 
     /// Whether to confirm pastes that could run more than one command.
+    /// How long the agent keeps running with no windows and no sessions.
+    #[must_use]
+    pub fn agent_idle_timeout(&self) -> u32 {
+        self.0.uint("agent-idle-timeout")
+    }
+
     #[must_use]
     pub fn paste_guard(&self) -> bool {
         self.0.boolean("paste-guard")

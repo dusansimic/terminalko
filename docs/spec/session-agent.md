@@ -106,15 +106,59 @@ needs GLib for GSettings, and glib gives child watches and socket readiness in
 the same runtime. Two runtimes in one small process would have been the harder
 thing to keep correct.
 
+## Reading detached sessions
+
+A pty is not a socket, and gio-rs binds neither `UnixInputStream` nor a way to
+watch an arbitrary descriptor, so detached sessions are **polled** on a 100 ms
+timer instead of woken by readiness. The timer exists only while at least one
+session is running *and* detached: an idle agent, and one whose sessions all have
+windows, both stay quiet.
+
+## Restart policy
+
+`never`, `on-failure` (a non-zero exit) or `always`. Restarts back off —
+250 ms, 500 ms, 1 s, 2 s, 5 s, 15 s, 60 s — and the cap means a session that
+cannot start never spins. The history resets once a session settles, so a
+long-running session that dies does not inherit an old backoff. An explicit
+`Stop` overrides the configured policy: asking for something to stop and having
+it come back would be absurd.
+
+## One agent per user
+
+The agent takes an exclusive `flock` on `agent.lock` at startup. A second one,
+started by a racing window, finds the lock held and **exits quietly with
+success**. Holding the lock also means no other agent is listening, so a socket
+left behind by a crash is stale and is removed before listening.
+
 ## Progress
 
-Done and tested: fd passing (`fdpass`), pty allocation and sizing (`pty`), the
-replay ring (`ring`), session spawn/attach/detach/signal/exit (`session`), and
-the protocol with its framing (`terminalko-proto`).
+Done and tested, including ten end-to-end tests that drive the real agent binary
+over its socket:
 
-Not yet written: the socket server and client bookkeeping, restart policy with
-backoff, autostart, idle exit, and the window switching from spawning locally to
-attaching. Until then the window still spawns its own children.
+* descriptor passing (`fdpass`), pty allocation and sizing (`pty`), the replay
+  ring (`ring`), session spawn/attach/detach/signal/exit (`session`)
+* the protocol and its framing (`terminalko-proto`)
+* the socket server, request dispatch, event broadcast (`server`)
+* restart policy with backoff, autostart, idle exit (`agent`, `server`)
+* the client and on-demand startup (`client`)
+* the single-instance lock and stale socket handling (`main`)
+
+The proof that matters: `a_session_outlives_the_window_that_started_it` starts a
+session, attaches, then closes the descriptor *and* the socket entirely. A fresh
+client connects, finds the session still running, attaches again, and receives
+the output the child produced while nothing was attached.
+
+Not yet done: **the window still spawns its own children.** Switching it to
+`Attach` is the remaining M3 task, along with `terminalkoctl`.
+
+## Running it by hand
+
+```sh
+cargo run -p terminalko-agent -- --idle-timeout 60
+```
+
+`--idle-timeout` overrides the `agent-idle-timeout` setting, which is what the
+tests use to avoid waiting five minutes.
 
 ## References
 

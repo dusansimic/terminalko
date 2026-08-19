@@ -5,7 +5,11 @@
 // expect is about the code that runs unattended.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod agent;
+pub mod client;
 pub mod fdpass;
+pub mod paths;
 pub mod pty;
 pub mod ring;
+pub mod server;
 pub mod session;
