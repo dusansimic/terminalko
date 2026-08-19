@@ -36,11 +36,14 @@ the user's ssh configuration and the containers the installed runtimes know
 about. Misconfigured sessions fail with a reason instead of a dead terminal.
 
 Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
-needs. Still to come: application preferences (M5).
+needs, and application preferences live behind `Ctrl+,`.
+
+**M5 in progress.** Still to come: per-session font and palette overrides, a
+session search, marking sessions that rang the bell, and notifications.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the
-session agent, session types.
+session agent, session types, preferences.
 
 | Keys | |
 |---|---|
@@ -49,7 +52,7 @@ session agent, session types.
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
 | `Ctrl+Shift+N` / `W` | new window, close window |
 | `Ctrl+Shift+T` / `D` | new session, new folder |
-| `Ctrl+Shift+,` | settings for the selected session |
+| `Ctrl+Shift+,` / `Ctrl+,` | session settings, application preferences |
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
 | `F9` | show or hide the sidebar |

@@ -23,7 +23,6 @@ pub struct Scheme {
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
     pub id: &'static str,
-    #[expect(dead_code, reason = "shown by the palette picker in preferences (M5)")]
     pub name: &'static str,
     pub night: Scheme,
     pub day: Scheme,
@@ -90,10 +89,6 @@ pub fn default() -> &'static Palette {
 }
 
 #[must_use]
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "populates the palette picker in preferences (M5)")
-)]
 pub fn all() -> &'static [Palette] {
     PALETTES
 }

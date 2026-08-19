@@ -80,6 +80,9 @@ impl TkApplication {
             gio::ActionEntry::builder("new-window")
                 .activate(|app: &Self, _, _| app.present_window())
                 .build(),
+            gio::ActionEntry::builder("preferences")
+                .activate(|app: &Self, _, _| app.show_preferences())
+                .build(),
             gio::ActionEntry::builder("about")
                 .activate(|app: &Self, _, _| app.show_about())
                 .build(),
@@ -93,6 +96,7 @@ impl TkApplication {
         for (action, accels) in [
             ("app.new-window", &["<Control><Shift>n"][..]),
             ("app.quit", &["<Control><Shift>q"][..]),
+            ("app.preferences", &["<Control>comma"][..]),
             ("win.copy", &["<Control><Shift>c"][..]),
             ("win.paste", &["<Control><Shift>v"][..]),
             ("win.select-all", &["<Control><Shift>a"][..]),
@@ -127,6 +131,11 @@ impl TkApplication {
                 &[&format!("<Control>{position}")],
             );
         }
+    }
+
+    fn show_preferences(&self) {
+        let preferences = crate::preferences::TkPreferences::new();
+        preferences.present(self.active_window().as_ref());
     }
 
     fn show_about(&self) {

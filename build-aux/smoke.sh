@@ -127,14 +127,28 @@ expect_scale 1.1
 activate zoom-reset
 expect_scale 1.0
 
-for action in search search-next search-previous select-all copy paste session-edit; do
+for action in search search-next search-previous select-all copy paste; do
   activate "$action"
   echo "ok: $action"
 done
 
-# A dialog left open would block the window from closing later on.
-gdbus call --session --dest "$bus" --object-path "$window" \
-  --method org.gtk.Actions.Activate "close-dialog" "[]" "{}" >/dev/null 2>&1 || true
+# Dialogs are modal, so each one is closed again: one left open would block the
+# window from closing at the end of this script.
+close_dialog() {
+  gdbus call --session --dest "$bus" --object-path "$window" \
+    --method org.gtk.Actions.Activate "close-dialog" "[]" "{}" >/dev/null 2>&1 || true
+  sleep 0.3
+}
+
+activate session-edit
+close_dialog
+echo "ok: session-edit"
+
+# Preferences is an application action rather than a window one.
+gdbus call --session --dest "$bus" --object-path /me/dusansimic/terminalko/Devel \
+  --method org.gtk.Actions.Activate "preferences" "[]" "{}" >/dev/null
+close_dialog
+echo "ok: preferences"
 
 # --- the session tree ---------------------------------------------------------
 

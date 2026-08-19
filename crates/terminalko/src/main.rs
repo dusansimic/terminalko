@@ -7,6 +7,7 @@ mod link;
 mod matcher;
 mod page;
 mod palette;
+mod preferences;
 mod terminal;
 mod window;
 

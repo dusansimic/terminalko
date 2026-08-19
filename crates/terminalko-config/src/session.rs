@@ -959,14 +959,14 @@ fn reset_all(settings: &gio::Settings) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::{Mutex, Once};
 
     use super::*;
 
     /// GSettings state is process-wide, so tests share one backend and must not
     /// overlap. Each test gets the lock and an empty tree.
-    fn with_store<T>(body: impl FnOnce(&Store) -> T) -> T {
+    pub(crate) fn with_store<T>(body: impl FnOnce(&Store) -> T) -> T {
         static LOCK: Mutex<()> = Mutex::new(());
         static INIT: Once = Once::new();
 
@@ -989,6 +989,35 @@ mod tests {
         store.clear();
         drop(guard);
         outcome
+    }
+
+    /// The same lock and environment, for tests about application preferences.
+    pub(crate) fn with_settings<T>(body: impl FnOnce(&crate::Settings) -> T) -> T {
+        with_store(|_| {
+            let settings = crate::Settings::new();
+            let outcome = body(&settings);
+
+            // Leave the preferences as they were found, so tests stay independent.
+            for key in [
+                "font",
+                "use-system-font",
+                "font-scale",
+                "scrollback-lines",
+                "transparency",
+                "theme",
+                "palette",
+                "cursor-shape",
+                "cursor-blink",
+                "audible-bell",
+                "visual-bell",
+                "paste-guard",
+                "agent-idle-timeout",
+            ] {
+                settings.inner().reset(key);
+            }
+
+            outcome
+        })
     }
 
     #[test]

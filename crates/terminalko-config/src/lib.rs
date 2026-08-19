@@ -112,15 +112,45 @@ impl Settings {
         }
     }
 
+    /// The configured font, without resolving to the system one.
+    #[must_use]
+    pub fn font_setting(&self) -> String {
+        self.0.string("font").to_string()
+    }
+
+    pub fn set_font(&self, font: &str) {
+        self.write("font", self.0.set_string("font", font));
+    }
+
+    #[must_use]
+    pub fn use_system_font(&self) -> bool {
+        self.0.boolean("use-system-font")
+    }
+
+    pub fn set_use_system_font(&self, use_system: bool) {
+        self.write(
+            "use-system-font",
+            self.0.set_boolean("use-system-font", use_system),
+        );
+    }
+
     #[must_use]
     pub fn font_scale(&self) -> f64 {
         self.0.double("font-scale")
     }
 
     pub fn set_font_scale(&self, scale: f64) {
-        let clamped = scale.clamp(0.5, 4.0);
-        if let Err(error) = self.0.set_double("font-scale", clamped) {
-            glib::g_warning!("terminalko", "could not save font-scale: {error}");
+        self.write(
+            "font-scale",
+            self.0.set_double("font-scale", scale.clamp(0.5, 4.0)),
+        );
+    }
+
+    /// A write is only expected to fail when the backend is read-only, which is
+    /// worth a warning and nothing more.
+    fn write(&self, key: &str, result: Result<(), glib::BoolError>) {
+        if let Err(error) = result {
+            glib::g_warning!("terminalko", "could not save {key}: {error}");
         }
     }
 
@@ -131,14 +161,29 @@ impl Settings {
         i64::from(self.0.int("scrollback-lines"))
     }
 
+    pub fn set_scrollback_lines(&self, lines: i32) {
+        self.write(
+            "scrollback-lines",
+            self.0.set_int("scrollback-lines", lines.max(-1)),
+        );
+    }
+
     #[must_use]
     pub fn audible_bell(&self) -> bool {
         self.0.boolean("audible-bell")
     }
 
+    pub fn set_audible_bell(&self, audible: bool) {
+        self.write("audible-bell", self.0.set_boolean("audible-bell", audible));
+    }
+
     #[must_use]
     pub fn visual_bell(&self) -> bool {
         self.0.boolean("visual-bell")
+    }
+
+    pub fn set_visual_bell(&self, visual: bool) {
+        self.write("visual-bell", self.0.set_boolean("visual-bell", visual));
     }
 
     #[must_use]
@@ -150,6 +195,15 @@ impl Settings {
         }
     }
 
+    pub fn set_cursor_shape(&self, shape: CursorShape) {
+        let nick = match shape {
+            CursorShape::Block => "block",
+            CursorShape::IBeam => "ibeam",
+            CursorShape::Underline => "underline",
+        };
+        self.write("cursor-shape", self.0.set_string("cursor-shape", nick));
+    }
+
     #[must_use]
     pub fn cursor_blink(&self) -> CursorBlink {
         match self.0.string("cursor-blink").as_str() {
@@ -159,6 +213,15 @@ impl Settings {
         }
     }
 
+    pub fn set_cursor_blink(&self, blink: CursorBlink) {
+        let nick = match blink {
+            CursorBlink::System => "system",
+            CursorBlink::On => "on",
+            CursorBlink::Off => "off",
+        };
+        self.write("cursor-blink", self.0.set_string("cursor-blink", nick));
+    }
+
     /// Identifier of the colour palette. Resolution of unknown ids belongs to
     /// the palette table, not here.
     #[must_use]
@@ -166,10 +229,31 @@ impl Settings {
         self.0.string("palette").to_string()
     }
 
+    pub fn set_palette(&self, palette: &str) {
+        self.write("palette", self.0.set_string("palette", palette));
+    }
+
     /// Background transparency, 0.0 meaning opaque.
     #[must_use]
     pub fn transparency(&self) -> f64 {
         self.0.double("transparency")
+    }
+
+    pub fn set_transparency(&self, transparency: f64) {
+        self.write(
+            "transparency",
+            self.0
+                .set_double("transparency", transparency.clamp(0.0, 0.95)),
+        );
+    }
+
+    pub fn set_theme(&self, theme: Theme) {
+        let nick = match theme {
+            Theme::Auto => "auto",
+            Theme::Day => "day",
+            Theme::Night => "night",
+        };
+        self.write("theme", self.0.set_string("theme", nick));
     }
 
     #[must_use]
@@ -182,10 +266,21 @@ impl Settings {
     }
 
     /// Whether to confirm pastes that could run more than one command.
+    pub fn set_paste_guard(&self, guard: bool) {
+        self.write("paste-guard", self.0.set_boolean("paste-guard", guard));
+    }
+
     /// How long the agent keeps running with no windows and no sessions.
     #[must_use]
     pub fn agent_idle_timeout(&self) -> u32 {
         self.0.uint("agent-idle-timeout")
+    }
+
+    pub fn set_agent_idle_timeout(&self, seconds: u32) {
+        self.write(
+            "agent-idle-timeout",
+            self.0.set_uint("agent-idle-timeout", seconds),
+        );
     }
 
     #[must_use]
@@ -203,14 +298,15 @@ impl Settings {
     }
 
     pub fn set_window_state(&self, state: WindowState) {
-        let writes = [
-            self.0.set_int("window-width", state.width),
+        self.write("window-width", self.0.set_int("window-width", state.width));
+        self.write(
+            "window-height",
             self.0.set_int("window-height", state.height),
+        );
+        self.write(
+            "window-maximised",
             self.0.set_boolean("window-maximised", state.maximised),
-        ];
-        for error in writes.into_iter().filter_map(Result::err) {
-            glib::g_warning!("terminalko", "could not save window state: {error}");
-        }
+        );
     }
 }
 
@@ -238,6 +334,60 @@ pub fn schema_exists(id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preferences_survive_a_round_trip() {
+        // Shares the session model's environment setup and lock.
+        session::tests::with_settings(|settings| {
+            settings.set_use_system_font(false);
+            settings.set_font("Fira Code 12");
+            settings.set_font_scale(9.0);
+            settings.set_scrollback_lines(-5);
+            settings.set_transparency(2.0);
+            settings.set_theme(Theme::Night);
+            settings.set_palette("nord");
+            settings.set_cursor_shape(CursorShape::IBeam);
+            settings.set_cursor_blink(CursorBlink::Off);
+            settings.set_audible_bell(false);
+            settings.set_visual_bell(true);
+            settings.set_paste_guard(false);
+            settings.set_agent_idle_timeout(60);
+
+            assert_eq!(settings.font(), "Fira Code 12");
+            assert!(
+                (settings.font_scale() - 4.0).abs() < f64::EPSILON,
+                "clamped"
+            );
+            assert_eq!(settings.scrollback_lines(), -1, "unlimited is the floor");
+            assert!(
+                (settings.transparency() - 0.95).abs() < f64::EPSILON,
+                "clamped"
+            );
+            assert_eq!(settings.theme(), Theme::Night);
+            assert_eq!(settings.palette(), "nord");
+            assert_eq!(settings.cursor_shape(), CursorShape::IBeam);
+            assert_eq!(settings.cursor_blink(), CursorBlink::Off);
+            assert!(!settings.audible_bell());
+            assert!(settings.visual_bell());
+            assert!(!settings.paste_guard());
+            assert_eq!(settings.agent_idle_timeout(), 60);
+        });
+    }
+
+    #[test]
+    fn the_system_font_wins_while_it_is_asked_for() {
+        session::tests::with_settings(|settings| {
+            settings.set_font("Fira Code 12");
+            settings.set_use_system_font(true);
+
+            assert_eq!(settings.font(), system_monospace_font());
+            assert_eq!(
+                settings.font_setting(),
+                "Fira Code 12",
+                "the choice is remembered even while unused"
+            );
+        });
+    }
 
     #[test]
     fn missing_schema_is_reported_not_aborted() {
