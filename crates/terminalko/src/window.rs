@@ -65,6 +65,9 @@ mod imp {
         pub containers: RefCell<Vec<(String, String, bool)>>,
         /// Sessions that rang while the user was looking elsewhere.
         pub rang: RefCell<HashSet<String>>,
+        /// What each session is running, as the agent reports it: program name and
+        /// whether it is root.
+        pub foreground: RefCell<HashMap<String, (String, bool)>>,
         /// Session id for each sidebar row, in display order.
         pub order: RefCell<Vec<String>>,
         /// The session a context menu was opened on.
@@ -390,8 +393,18 @@ impl TkWindow {
             .suffix(&accent::row_suffix(colour.as_deref(), is_running, rang))
             .build();
 
-        if session.kind() != SessionKind::Local {
-            item.set_subtitle(Some(session.kind().nick()));
+        // What it is running is more use than what it is: "vim" tells you more
+        // than "local". The kind is already in the icon.
+        let job = imp.foreground.borrow().get(session.id()).cloned();
+        let subtitle = match job {
+            Some((program, true)) if !program.is_empty() => Some(format!("{program} · root")),
+            Some((program, false)) if !program.is_empty() => Some(program),
+            _ if session.kind() != SessionKind::Local => Some(session.kind().nick().to_owned()),
+            _ => None,
+        };
+
+        if let Some(subtitle) = subtitle {
+            item.set_subtitle(Some(&subtitle));
         }
 
         item
@@ -484,7 +497,20 @@ impl TkWindow {
 
         let session = imp.store.session(&page.session_id());
         let name = session.name();
-        let subtitle = page.shell_title().unwrap_or_default();
+
+        // The shell's own title first, then where it is, then what it runs: the
+        // most specific thing available.
+        let subtitle = page
+            .shell_title()
+            .or_else(|| page.current_directory().map(|path| abbreviate_home(&path)))
+            .or_else(|| {
+                imp.foreground
+                    .borrow()
+                    .get(session.id())
+                    .map(|(program, _)| program.clone())
+                    .filter(|program| !program.is_empty())
+            })
+            .unwrap_or_default();
 
         imp.window_title.set_title(&name);
         imp.window_title.set_subtitle(&subtitle);
@@ -830,6 +856,31 @@ impl TkWindow {
                 }
 
                 self.rebuild_sidebar();
+            }
+
+            Event::Running {
+                id,
+                program,
+                is_root,
+            } => {
+                let seen = (program, is_root);
+                let changed = self
+                    .imp()
+                    .foreground
+                    .borrow_mut()
+                    .insert(id.clone(), seen.clone())
+                    != Some(seen);
+
+                if changed {
+                    self.rebuild_sidebar();
+                }
+
+                if self
+                    .selected_page()
+                    .is_some_and(|page| page.session_id() == id)
+                {
+                    self.update_title();
+                }
             }
 
             Event::Discovered { hosts, containers } => {
@@ -1573,6 +1624,28 @@ fn paste_preview(text: &str) -> gtk::Widget {
     scrolled.upcast()
 }
 
+/// Shortens a path under the home directory to `~/…`, which is how anyone
+/// reading a title bar thinks of it.
+fn abbreviate_home(path: &str) -> String {
+    let Some(home) = std::env::var_os("HOME") else {
+        return path.to_owned();
+    };
+
+    let home = home.to_string_lossy();
+    if home.is_empty() {
+        return path.to_owned();
+    }
+
+    if path == home {
+        return "~".to_owned();
+    }
+
+    match path.strip_prefix(&format!("{home}/")) {
+        Some(rest) => format!("~/{rest}"),
+        None => path.to_owned(),
+    }
+}
+
 /// Whether anything on the session bus can show a notification.
 ///
 /// GLib warns loudly when nothing owns `org.freedesktop.Notifications`, and a
@@ -1646,6 +1719,20 @@ mod tests {
     #[test]
     fn very_long_text_asks() {
         assert!(needs_confirmation(&"a".repeat(PASTE_GUARD_LENGTH + 1)));
+    }
+
+    #[test]
+    fn a_path_in_the_home_directory_is_shortened() {
+        let home = std::env::var("HOME").expect("a home directory");
+
+        assert_eq!(abbreviate_home(&home), "~");
+        assert_eq!(abbreviate_home(&format!("{home}/Projects")), "~/Projects");
+        assert_eq!(abbreviate_home("/srv/www"), "/srv/www");
+        // A directory that merely starts with the same letters is not inside it.
+        assert_eq!(
+            abbreviate_home(&format!("{home}-backup")),
+            format!("{home}-backup")
+        );
     }
 
     #[test]

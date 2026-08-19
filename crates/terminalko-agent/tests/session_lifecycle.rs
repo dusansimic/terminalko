@@ -301,3 +301,36 @@ fn a_session_does_not_inherit_the_agents_development_variables() {
         .expect("signalled");
     reap(&mut session);
 }
+
+#[test]
+fn a_session_reports_what_it_is_running() {
+    let mut session = Session::start(&spec(&["/bin/sh", "-c", "exec sleep 987"]), 80, 24)
+        .expect("the session starts");
+
+    // Give the shell a moment to exec.
+    let deadline = Instant::now() + PATIENCE;
+    let mut job = None;
+    while Instant::now() < deadline && job.is_none() {
+        job = session.foreground().filter(|job| job.name == "sleep");
+        if job.is_none() {
+            sleep(TICK);
+        }
+    }
+
+    let job = job.unwrap_or_else(|| {
+        panic!(
+            "the foreground job should be sleep; tcgetpgrp said {:?}, /proc said {:?}",
+            rustix::termios::tcgetpgrp(session.master()).map(|pid| pid.as_raw_nonzero().get()),
+            session.foreground()
+        )
+    });
+
+    assert_eq!(job.name, "sleep");
+    assert!(job.command.contains("987"), "got {:?}", job.command);
+    assert!(!job.is_root);
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}

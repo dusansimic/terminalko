@@ -106,6 +106,26 @@ impl TkPage {
         self.imp().terminal.get()
     }
 
+    /// The working directory the shell last reported through OSC 7, as a path.
+    ///
+    /// VTE holds it as a **URI** termprop, and `vte_terminal_ref_termprop_uri` is
+    /// left unbound in vte4 0.10 — reading `vte.cwd` as a string trips a
+    /// `VTE-CRITICAL` assertion, which `G_DEBUG=fatal-warnings` turns into a
+    /// crash. So this uses the accessor VTE deprecated in favour of termprops,
+    /// which is bound and correct. Swap it for the termprop once the bindings
+    /// expose URI properties.
+    #[must_use]
+    pub fn current_directory(&self) -> Option<String> {
+        #[expect(
+            deprecated,
+            reason = "vte4 0.10 does not bind vte_terminal_ref_termprop_uri"
+        )]
+        let uri = self.terminal().current_directory_uri()?;
+
+        let (path, _host) = glib::filename_from_uri(&uri).ok()?;
+        Some(path.to_string_lossy().into_owned())
+    }
+
     /// The title the shell last reported, if any.
     #[must_use]
     pub fn shell_title(&self) -> Option<String> {
@@ -245,7 +265,9 @@ impl TkPage {
                 #[weak(rename_to = page)]
                 self,
                 move |_, name| {
-                    if name == crate::TERMPROP_XTERM_TITLE {
+                    if name == crate::TERMPROP_XTERM_TITLE
+                        || name == crate::TERMPROP_CURRENT_DIRECTORY_URI
+                    {
                         page.emit_by_name::<()>("title-changed", &[]);
                     }
                 }

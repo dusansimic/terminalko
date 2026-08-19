@@ -360,6 +360,12 @@ impl Session {
         };
     }
 
+    /// What the session is running now, as the kernel sees it.
+    #[must_use]
+    pub fn foreground(&self) -> Option<crate::foreground::Foreground> {
+        crate::foreground::of_pty(self.master())
+    }
+
     /// Sends a signal to the child's process group, which is what a terminal
     /// does: the whole job stops, not just its leader.
     ///

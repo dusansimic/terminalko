@@ -90,6 +90,12 @@ impl Agent {
                 id: session.id().to_owned(),
                 state: session.state().clone(),
                 cwd: session.cwd().map(ToOwned::to_owned),
+                // Looked up on demand: listing is rare, and a cache would only be
+                // another thing to keep honest.
+                program: session
+                    .foreground()
+                    .map(|job| job.title())
+                    .filter(|title| !title.is_empty()),
             })
             .collect();
 
@@ -99,6 +105,7 @@ impl Agent {
                     id: session.id().to_owned(),
                     state: State::Stopped,
                     cwd: session.cwd(),
+                    program: None,
                 });
             }
         }

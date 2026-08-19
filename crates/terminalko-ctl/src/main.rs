@@ -19,7 +19,7 @@ const USAGE: &str = "\
 usage: terminalkoctl <command> [arguments]
 
 commands:
-  list                    every session, and what it is doing
+  list                    every session, what it is doing, and what it runs
   start <session>         start a session
   stop <session>          stop a session, whatever its restart policy says
   signal <session> <n>    send signal n to a session's process group
@@ -75,12 +75,13 @@ fn list() -> Result<(), String> {
         }
     };
 
-    println!("{:<10}  {:<24}  NAME", "STATE", "FOLDER");
+    println!("{:<10}  {:<16}  {:<24}  NAME", "STATE", "RUNNING", "FOLDER");
 
     for (folder, sessions) in &layout.folders {
         for session in sessions {
             print_session(
                 &describe(&running, session.id()),
+                &program(&running, session.id()),
                 &folder.name(),
                 &session.name(),
             );
@@ -88,7 +89,12 @@ fn list() -> Result<(), String> {
     }
 
     for session in &layout.scratch {
-        print_session(&describe(&running, session.id()), "—", &session.name());
+        print_session(
+            &describe(&running, session.id()),
+            &program(&running, session.id()),
+            "—",
+            &session.name(),
+        );
     }
 
     let known: Vec<String> = layout
@@ -101,15 +107,29 @@ fn list() -> Result<(), String> {
         if !known.contains(&session.id) {
             // A session the agent still has but the configuration no longer
             // mentions: worth showing, or it would be invisible and unstoppable.
-            print_session(&state_word(&session.state), "—", &session.id);
+            print_session(
+                &state_word(&session.state),
+                session.program.as_deref().unwrap_or("—"),
+                "—",
+                &session.id,
+            );
         }
     }
 
     Ok(())
 }
 
-fn print_session(state: &str, folder: &str, name: &str) {
-    println!("{state:<10}  {folder:<24}  {name}");
+fn print_session(state: &str, program: &str, folder: &str, name: &str) {
+    println!("{state:<10}  {program:<16}  {folder:<24}  {name}");
+}
+
+/// What a session is running, or a dash when it is not running or unreadable.
+fn program(running: &[SessionInfo], id: &str) -> String {
+    running
+        .iter()
+        .find(|session| session.id == id)
+        .and_then(|session| session.program.clone())
+        .unwrap_or_else(|| "—".to_owned())
 }
 
 fn describe(running: &[SessionInfo], id: &str) -> String {

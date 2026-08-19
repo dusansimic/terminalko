@@ -9,6 +9,7 @@ pub mod agent;
 pub mod client;
 pub mod discover;
 pub mod fdpass;
+pub mod foreground;
 pub mod launch;
 pub mod paths;
 pub mod pty;

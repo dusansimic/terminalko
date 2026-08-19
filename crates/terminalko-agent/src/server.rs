@@ -7,7 +7,7 @@
 //! `UnixInputStream`.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
@@ -34,6 +34,13 @@ const PUMP_INTERVAL: Duration = Duration::from_millis(100);
 /// How often the idle check runs.
 const IDLE_CHECK: Duration = Duration::from_secs(15);
 
+/// How often the foreground job of each session is looked up.
+///
+/// Slow on purpose: this exists to label a session in a sidebar, and a label that
+/// updates twice a second is a distraction. One syscall and three small `/proc`
+/// reads per running session at this rate is nothing.
+const FOREGROUND_CHECK: Duration = Duration::from_secs(2);
+
 /// A connected window.
 struct Link {
     /// Held so the connection stays open for as long as the link exists.
@@ -56,6 +63,8 @@ struct Inner {
     /// Sessions asked to stop, which must not be restarted however they are
     /// configured.
     stopping: HashSet<String>,
+    /// What each session was last seen running, so only changes are sent.
+    foreground: HashMap<String, (String, bool)>,
     pump: Option<glib::SourceId>,
     idle_since: Option<Instant>,
     idle_timeout: Duration,
@@ -78,6 +87,7 @@ impl Server {
                 store,
                 links: Vec::new(),
                 stopping: HashSet::new(),
+                foreground: HashMap::new(),
                 pump: None,
                 idle_since: Some(Instant::now()),
                 idle_timeout,
@@ -122,6 +132,7 @@ impl Server {
 
         self.start_autostart_sessions();
         self.watch_for_idleness();
+        self.watch_foreground_jobs();
 
         main_loop.run();
     }
@@ -603,6 +614,55 @@ impl Server {
                     main_loop.quit();
                 }
                 return glib::ControlFlow::Break;
+            }
+
+            glib::ControlFlow::Continue
+        });
+    }
+
+    /// Reports what each session is running, whenever that changes.
+    fn watch_foreground_jobs(&self) {
+        let server = self.clone();
+
+        glib::timeout_add_local(FOREGROUND_CHECK, move || {
+            let changes = {
+                let mut inner = server.inner.borrow_mut();
+                let ids = inner.agent.ids();
+                let mut changes = Vec::new();
+
+                for id in ids {
+                    let Some(session) = inner.agent.session(&id) else {
+                        continue;
+                    };
+                    if !session.state().is_running() {
+                        continue;
+                    }
+
+                    let Some(job) = session.foreground() else {
+                        continue;
+                    };
+                    let seen = (job.title(), job.is_root);
+
+                    if inner.foreground.get(&id) != Some(&seen) {
+                        inner.foreground.insert(id.clone(), seen.clone());
+                        changes.push((id, seen));
+                    }
+                }
+
+                // Sessions that have gone are forgotten, or a restarted session
+                // would inherit a stale label.
+                let live: HashSet<String> = inner.agent.ids().into_iter().collect();
+                inner.foreground.retain(|id, _| live.contains(id));
+
+                changes
+            };
+
+            for (id, (program, is_root)) in changes {
+                server.broadcast(&Event::Running {
+                    id,
+                    program,
+                    is_root,
+                });
             }
 
             glib::ControlFlow::Continue

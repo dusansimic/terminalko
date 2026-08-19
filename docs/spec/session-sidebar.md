@@ -43,6 +43,35 @@ A session that is both selected **and** in a focused window is not marked — yo
 were already there, and a mark you have to dismiss for something you just saw is
 noise. Marking happens only when `visual-bell` is set; the sound is VTE's own.
 
+## What a session is running
+
+A row's subtitle says what the session is running now — `vim`, `cargo`, `sleep` —
+and appends `· root` when that program is running as root, whatever the session's
+type claims. A session running nothing recognisable falls back to its type, and a
+plain local session shows no subtitle at all.
+
+The agent works this out from the pty's **foreground process group**
+(`tcgetpgrp`) rather than by walking the process tree: that is what the terminal
+is actually talking to, it costs one syscall and three small `/proc` reads, and it
+is right in the cases a tree walk gets wrong — a backgrounded job with a newer
+child, for instance. It is looked up every two seconds and only broadcast when it
+changes; a label that updates twice a second would be a distraction.
+
+`terminalkoctl list` shows the same thing in its `RUNNING` column.
+
+## Where a session is
+
+The window's subtitle shows, in order of preference: the title the shell set,
+else the working directory it reported through OSC 7 (with the home directory
+shortened to `~`), else what it is running. A shell that reports none of these
+leaves it empty rather than inventing something.
+
+Reading OSC 7 uses `vte_terminal_get_current_directory_uri`, which VTE deprecated
+in favour of termprops — but `vte.cwd` is a **URI** termprop and
+`vte_terminal_ref_termprop_uri` is unbound in vte4 0.10. Reading it as a string
+trips a `VTE-CRITICAL` assertion, so the deprecated accessor is the correct call
+here until the bindings catch up.
+
 ## When a session ends
 
 A session that ends while you are watching it says so in its own terminal, and

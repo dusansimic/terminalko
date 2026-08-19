@@ -117,7 +117,7 @@ fn agent_program() -> PathBuf {
 
     assert!(
         program.is_file(),
-        "{} is missing; build the workspace first",
+        "{} is missing; run `cargo build --workspace` first",
         program.display()
     );
 
@@ -200,6 +200,32 @@ fn the_command_line_can_see_and_steer_sessions() {
     let (ok, _, stderr) = harness.control(&["start", "database"]);
     assert!(!ok);
     assert!(stderr.contains("no session matches"), "{stderr}");
+
+    // -- what it is running ---------------------------------------------------
+
+    let watcher = store.create_session(None, "watcher");
+    watcher.set_command(&["/bin/sh", "-c", "exec sleep 987"]);
+
+    let (ok, _, stderr) = harness.control(&["start", "watcher"]);
+    assert!(ok, "the watcher should start: {stderr}");
+
+    // The agent looks the foreground job up from the pty, so this is `sleep`
+    // rather than the shell that was asked for.
+    let deadline = Instant::now() + PATIENCE;
+    let mut saw_program = false;
+    while Instant::now() < deadline && !saw_program {
+        let (_, stdout, _) = harness.control(&["list"]);
+        saw_program = stdout
+            .lines()
+            .any(|line| line.trim_end().ends_with("watcher") && line.contains("sleep"));
+        if !saw_program {
+            sleep(TICK);
+        }
+    }
+    assert!(saw_program, "list should say what the session is running");
+
+    let (ok, _, _) = harness.control(&["stop", "watcher"]);
+    assert!(ok);
 
     // -- a session that cannot possibly start ---------------------------------
 

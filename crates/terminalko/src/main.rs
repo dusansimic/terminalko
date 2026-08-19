@@ -28,6 +28,11 @@ pub const RESOURCE_PATH: &str = "/me/dusansimic/terminalko";
 /// `vteglobals.h` (`VTE_TERMPROP_XTERM_TITLE`) that the bindings do not export.
 pub const TERMPROP_XTERM_TITLE: &str = "xterm.title";
 
+/// Termprop carrying the working directory the shell reports with OSC 7
+/// (`VTE_TERMPROP_CURRENT_DIRECTORY_URI`). A shell only sends it if it is set up
+/// to, which is why nothing depends on it being there.
+pub const TERMPROP_CURRENT_DIRECTORY_URI: &str = "vte.cwd";
+
 fn main() -> glib::ExitCode {
     #[cfg(debug_assertions)]
     use_uninstalled_schemas();

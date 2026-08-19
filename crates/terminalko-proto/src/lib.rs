@@ -11,8 +11,13 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a message changes shape. A mismatch is refused rather than
-/// guessed at, because the two sides can be different builds during an upgrade.
-pub const PROTOCOL_VERSION: u32 = 1;
+/// guessed at, because the two sides can be different builds during an upgrade —
+/// which happens routinely in development, where a rebuilt window may meet an
+/// agent that is still running from before.
+///
+/// * 1 — first version
+/// * 2 — `SessionInfo` carries `program`; `Event::Running` added
+pub const PROTOCOL_VERSION: u32 = 2;
 
 /// Frames larger than this are refused. Nothing legitimate approaches it, and
 /// the length prefix arrives from another process.
@@ -54,6 +59,9 @@ pub struct SessionInfo {
     pub state: State,
     /// Working directory, when the agent knows it.
     pub cwd: Option<String>,
+    /// What the session is running now — the pty's foreground job — when it is
+    /// running and readable.
+    pub program: Option<String>,
 }
 
 /// What the agent should run for a session. The agent reads configuration from
@@ -144,6 +152,15 @@ pub enum Event {
         id: String,
         code: i32,
         will_restart: bool,
+    },
+    /// What a session is running now — the pty's foreground job — so a window can
+    /// label it with something more useful than the shell.
+    Running {
+        id: String,
+        /// Short name of the foreground program, empty if it could not be read.
+        program: String,
+        /// Whether that program runs as root, whatever the session's type says.
+        is_root: bool,
     },
     Error {
         id: Option<String>,
@@ -307,6 +324,18 @@ mod tests {
         let decoded: Option<Event> = decode(&mut buffer).expect("decodes");
 
         assert_eq!(decoded, Some(event));
+    }
+
+    #[test]
+    fn what_a_session_is_running_survives_a_round_trip() {
+        let event = Event::Running {
+            id: "abc".to_owned(),
+            program: "vim".to_owned(),
+            is_root: true,
+        };
+
+        let mut buffer = encode(&event).expect("encodes");
+        assert_eq!(decode::<Event>(&mut buffer).expect("decodes"), Some(event));
     }
 
     #[test]

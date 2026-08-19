@@ -10,6 +10,11 @@ cargo fmt --all --check
 echo "==> cargo clippy"
 cargo clippy --workspace --all-targets -- -D warnings
 
+# Before the tests: some of them spawn the agent and the command line as real
+# processes, and cargo does not rebuild another crate's *binary* for a test.
+echo "==> cargo build"
+cargo build --workspace
+
 echo "==> cargo test"
 cargo test --workspace
 

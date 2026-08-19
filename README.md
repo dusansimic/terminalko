@@ -38,8 +38,9 @@ about. Misconfigured sessions fail with a reason instead of a dead terminal.
 Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
 needs, and application preferences live behind `Ctrl+,`.
 
-**M5 in progress.** Sessions that ring while you are elsewhere are marked,
-sessions can carry their own font and palette, closing something that is still
+**M5 in progress.** Sessions show what they are running and whether that is root,
+the window says where the shell is, sessions that ring while you are elsewhere are
+marked, sessions can carry their own font and palette, closing something still
 running asks first, a session that ends unwatched raises a notification, and
 `Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
 
