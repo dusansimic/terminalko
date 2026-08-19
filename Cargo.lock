@@ -703,7 +703,10 @@ version = "0.1.0"
 dependencies = [
  "gtk4",
  "libadwaita",
+ "rustix",
+ "terminalko-agent",
  "terminalko-config",
+ "terminalko-proto",
  "vte4",
 ]
 

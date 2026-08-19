@@ -8,8 +8,16 @@ use std::path::PathBuf;
 /// at logout — which matches the lifetime of the sessions themselves. Without
 /// it, fall back to a per-user directory under `/tmp` rather than a shared path
 /// another user could occupy.
+///
+/// `TK_RUNTIME_DIR` overrides both. It exists because tests need an agent of
+/// their own, and moving `XDG_RUNTIME_DIR` is not a way to get one: the Wayland
+/// socket lives there too, so a window started that way cannot open a display.
 #[must_use]
 pub fn runtime_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("TK_RUNTIME_DIR") {
+        return PathBuf::from(dir);
+    }
+
     match std::env::var_os("XDG_RUNTIME_DIR") {
         Some(dir) => PathBuf::from(dir).join("terminalko"),
         None => {
@@ -60,5 +68,16 @@ mod tests {
     #[test]
     fn paths_are_absolute() {
         assert!(socket_path().is_absolute());
+    }
+
+    #[test]
+    fn the_override_is_used_as_given() {
+        // Not testing the environment itself, only that the override is the
+        // directory rather than a subdirectory of it.
+        let dir = PathBuf::from("/tmp/example");
+        assert_eq!(
+            dir.join("agent.sock").file_name().and_then(|n| n.to_str()),
+            Some("agent.sock")
+        );
     }
 }

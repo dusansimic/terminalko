@@ -19,6 +19,7 @@ copy is open, closing a window cannot deliver `SIGHUP`.
 | Spawning children | no | yes |
 | Reading the pty | while attached | while **detached**, into a ring buffer |
 | Configuration | reads and writes GSettings | reads only |
+| Describing the terminal (`TERM`) | no | yes — it spawns the child |
 
 **Exactly one side reads the pty at a time.** Both reading would divide output
 between them, so `Session::pump` is a no-op while attached — asserted by a test.
@@ -85,6 +86,32 @@ window and died with it, the same trade tmux makes. When the ring has had to dro
 output it says so, so the window can show an honest marker rather than a silent
 gap.
 
+## What VTE will not do
+
+`vte_terminal_set_pty(terminal, NULL)` **segfaults** on VTE 0.84.1. Not through
+misuse: `examples/pty_detach.rs` reproduces it with a plain owned pty, no child,
+and nothing else going on. Installing a pty is fine and *replacing* one is fine;
+only clearing crashes.
+
+So the window never clears a pty. Nothing needs it:
+
+* a page that closes destroys its terminal, which releases the descriptor;
+* a page kept open because its session is restarting holds the spent pty until
+  the restarted session's descriptor replaces it.
+
+The session survives either way, because the agent holds its own copy of the
+master.
+
+## Environment
+
+The agent spawns the child, so it sets `TERM=xterm-256color`,
+`COLORTERM=truecolor`, `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`. A session's own
+`env` is applied afterwards and therefore wins.
+
+It also removes its own development variables — `GSETTINGS_SCHEMA_DIR`,
+`GSETTINGS_BACKEND`, `TK_AGENT_PATH`, `TK_RUNTIME_DIR` — from what a session
+inherits, so an uninstalled build cannot point every shell at its own files.
+
 ## Failure modes
 
 * **The agent dying takes every session with it** — all masters close, all
@@ -148,8 +175,13 @@ session, attaches, then closes the descriptor *and* the socket entirely. A fresh
 client connects, finds the session still running, attaches again, and receives
 the output the child produced while nothing was attached.
 
-Not yet done: **the window still spawns its own children.** Switching it to
-`Attach` is the remaining M3 task, along with `terminalkoctl`.
+**The window no longer spawns anything.** Opening a session sends `Start` and
+`Attach`; the pty arrives over the socket and VTE takes it over. Closing a page
+sends `Detach` for a persistent session and `Stop` for one that is not, so
+"persistent" now means what it says. The smoke test checks that the agent
+outlives the window.
+
+Not yet done: `terminalkoctl`.
 
 ## Running it by hand
 
@@ -159,6 +191,17 @@ cargo run -p terminalko-agent -- --idle-timeout 60
 
 `--idle-timeout` overrides the `agent-idle-timeout` setting, which is what the
 tests use to avoid waiting five minutes.
+
+Two variables help while developing:
+
+| Variable | Effect |
+|---|---|
+| `TK_AGENT_PATH` | which agent executable a window starts |
+| `TK_RUNTIME_DIR` | where the socket and lock live, overriding `XDG_RUNTIME_DIR` |
+
+`TK_RUNTIME_DIR` exists because moving `XDG_RUNTIME_DIR` is not a way to isolate
+an agent: the Wayland socket lives there too, so a window started that way cannot
+open a display.
 
 ## References
 

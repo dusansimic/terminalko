@@ -4,6 +4,7 @@
 //! sessions does not disturb what you were looking for.
 
 use std::cell::RefCell;
+use std::os::fd::OwnedFd;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
@@ -114,17 +115,28 @@ impl TkPage {
             .filter(|title| !title.is_empty())
     }
 
-    /// Starts the session's command, or its shell.
-    pub fn start(&self, session: &Session) {
-        let command = session.command();
-        let cwd = session.cwd();
+    /// Takes over the pty the agent has handed us.
+    ///
+    /// # Errors
+    ///
+    /// If VTE refuses the descriptor.
+    pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
+        self.terminal().attach_pty(descriptor, replay)
+    }
 
-        if command.is_empty() {
-            self.terminal().spawn_shell(cwd.as_deref());
-        } else {
-            let arguments: Vec<&str> = command.iter().map(String::as_str).collect();
-            self.terminal().spawn_command(&arguments, cwd.as_deref());
-        }
+    /// Terminal size to ask the agent for, falling back to a sane default before
+    /// the widget has been laid out.
+    #[must_use]
+    pub fn terminal_size(&self) -> (u16, u16) {
+        let terminal = self.terminal();
+        let columns = u16::try_from(terminal.column_count()).unwrap_or(80).max(20);
+        let rows = u16::try_from(terminal.row_count()).unwrap_or(24).max(5);
+        (columns, rows)
+    }
+
+    /// Shows one of Terminalko's own messages inside the terminal.
+    pub fn show_notice(&self, text: &str) {
+        self.terminal().show_notice(text);
     }
 
     /// Applies a named accent, replacing any previous one.

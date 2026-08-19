@@ -2,6 +2,7 @@
 
 mod accent;
 mod application;
+mod link;
 mod matcher;
 mod page;
 mod palette;

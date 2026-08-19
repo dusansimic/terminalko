@@ -6,6 +6,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::os::fd::OwnedFd;
 
 use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -297,6 +298,43 @@ impl TkTerminal {
         menu
     }
 
+    /// Takes over a pty the agent owns.
+    ///
+    /// The replay is fed **before** the descriptor is installed: buffered
+    /// history must land ahead of live output, and bytes the child wrote that
+    /// the agent had not read are still in the kernel's buffer, so they arrive
+    /// after it. A marker is drawn between the two so a gap is visible rather
+    /// than mysterious.
+    ///
+    /// # Errors
+    ///
+    /// If VTE refuses the descriptor.
+    pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
+        if !replay.is_empty() {
+            self.feed(replay);
+            self.feed(reattach_marker(replay.len()).as_bytes());
+        }
+
+        let pty = vte4::Pty::foreign_sync(descriptor, None::<&gio::Cancellable>)?;
+        self.set_pty(Some(&pty));
+
+        Ok(())
+    }
+
+    // There is deliberately no way to clear the pty here.
+    //
+    // `vte_terminal_set_pty(terminal, NULL)` segfaults on VTE 0.84.1 — even for
+    // a plain owned pty with no child, as `examples/pty_detach.rs` shows.
+    // Nothing needs it: a page that closes destroys its terminal, which releases
+    // the descriptor, and a page that stays keeps the spent pty until a new one
+    // replaces it. Replacing is safe; clearing is not.
+
+    /// Writes a line of Terminalko's own text into the terminal, for the cases
+    /// where the user is looking here and nowhere else.
+    pub fn show_notice(&self, text: &str) {
+        self.feed(format!("\r\n\x1b[1;33m{text}\x1b[0m\r\n").as_bytes());
+    }
+
     /// Points the search at a literal term. An empty term clears it.
     pub fn find(&self, text: &str) {
         if text.is_empty() {
@@ -400,88 +438,17 @@ impl TkTerminal {
     pub fn zoom_reset(&self) {
         self.settings().set_font_scale(ZOOM_DEFAULT);
     }
-
-    /// Spawns the user's shell.
-    pub fn spawn_shell(&self, working_directory: Option<&str>) {
-        let shell = default_shell();
-        self.spawn(&[shell.as_str()], working_directory);
-    }
-
-    /// Spawns a specific command, falling back to the shell when it is empty so
-    /// that a half-configured session still opens something usable.
-    pub fn spawn_command(&self, argv: &[&str], working_directory: Option<&str>) {
-        if argv.is_empty() {
-            self.spawn_shell(working_directory);
-        } else {
-            self.spawn(argv, working_directory);
-        }
-    }
-
-    /// Failures are written into the terminal itself, which is where the user is
-    /// already looking.
-    fn spawn(&self, argv: &[&str], working_directory: Option<&str>) {
-        let environment = spawn_environment();
-        let environment: Vec<&str> = environment.iter().map(String::as_str).collect();
-        let program = argv.first().copied().unwrap_or("the shell").to_owned();
-
-        self.spawn_async(
-            vte4::PtyFlags::DEFAULT,
-            working_directory,
-            argv,
-            &environment,
-            glib::SpawnFlags::DEFAULT,
-            || {},
-            -1,
-            None::<&gio::Cancellable>,
-            glib::clone!(
-                #[weak(rename_to = terminal)]
-                self,
-                move |result| {
-                    if let Err(error) = result {
-                        glib::g_warning!("terminalko", "spawn failed: {error}");
-                        terminal.feed(
-                            format!("\r\n\x1b[1;31mCould not start {program}\x1b[0m: {error}\r\n")
-                                .as_bytes(),
-                        );
-                    }
-                }
-            ),
-        );
-    }
 }
 
-/// The user's shell. Looking the shell up in the passwd database when `SHELL`
-/// is unset is still to do; `/bin/sh` is guaranteed to exist meanwhile.
-fn default_shell() -> String {
-    std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".to_owned())
-}
-
-/// The child's full environment. VTE treats this list as additions to its own
-/// environment, so passing everything explicitly keeps behaviour identical
-/// whichever way it is interpreted.
-fn spawn_environment() -> Vec<String> {
-    let overridden = [
-        "TERM",
-        "COLORTERM",
-        "TERM_PROGRAM",
-        "TERM_PROGRAM_VERSION",
-        // A development build points this at OUT_DIR; children must not inherit it.
-        "GSETTINGS_SCHEMA_DIR",
-    ];
-
-    let mut environment: Vec<(String, String)> = std::env::vars()
-        .filter(|(key, _)| !overridden.contains(&key.as_str()))
-        .collect();
-
-    environment.push(("TERM".to_owned(), "xterm-256color".to_owned()));
-    environment.push(("COLORTERM".to_owned(), "truecolor".to_owned()));
-    environment.push(("TERM_PROGRAM".to_owned(), "terminalko".to_owned()));
-    environment.push(("TERM_PROGRAM_VERSION".to_owned(), crate::VERSION.to_owned()));
-
-    environment
-        .into_iter()
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect()
+/// Dim rule shown after replayed history, so the boundary is honest about what
+/// was and was not kept.
+fn reattach_marker(bytes: usize) -> String {
+    let kib = bytes / 1024;
+    if kib == 0 {
+        format!("\r\n\x1b[2m── reattached · {bytes} bytes replayed ──\x1b[0m\r\n")
+    } else {
+        format!("\r\n\x1b[2m── reattached · {kib} KiB replayed ──\x1b[0m\r\n")
+    }
 }
 
 /// Next zoom level above `current`, if there is one.

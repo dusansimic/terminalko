@@ -21,7 +21,7 @@ fn spec(command: &[&str]) -> Spec {
         id: "test".to_owned(),
         command: command.iter().map(|part| (*part).to_owned()).collect(),
         cwd: None,
-        env: vec![("TERM".to_owned(), "xterm-256color".to_owned())],
+        env: Vec::new(),
         persistent: true,
     }
 }
@@ -225,4 +225,81 @@ fn a_command_that_does_not_exist_fails_to_start() {
     let outcome = Session::start(&spec(&["/definitely/not/a/program"]), 80, 24);
 
     assert!(outcome.is_err(), "starting a missing program should fail");
+}
+
+#[test]
+fn a_session_is_told_what_terminal_it_is_in() {
+    let mut session = Session::start(
+        &spec(&[
+            "/bin/sh",
+            "-c",
+            "printf 'TERM=%s COLORTERM=%s\\n' \"$TERM\" \"$COLORTERM\"; sleep 5",
+        ]),
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    assert!(wait_for_text(&mut session, "TERM=xterm-256color"));
+    assert!(
+        String::from_utf8_lossy(&session.buffered_contents()).contains("COLORTERM=truecolor"),
+        "true colour should be advertised"
+    );
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+#[test]
+fn a_sessions_own_environment_wins() {
+    let mut session = Session::start(
+        &Spec {
+            id: "test".to_owned(),
+            command: vec![
+                "/bin/sh".to_owned(),
+                "-c".to_owned(),
+                "printf 'TERM=%s\\n' \"$TERM\"; sleep 5".to_owned(),
+            ],
+            cwd: None,
+            env: vec![("TERM".to_owned(), "dumb".to_owned())],
+            persistent: false,
+        },
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    assert!(wait_for_text(&mut session, "TERM=dumb"));
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
+}
+
+#[test]
+fn a_session_does_not_inherit_the_agents_development_variables() {
+    // SAFETY: single-threaded test process at this point; the variable is only
+    // read by the spawn below.
+    unsafe { std::env::set_var("GSETTINGS_SCHEMA_DIR", "/nonexistent-for-this-test") };
+
+    let mut session = Session::start(
+        &spec(&[
+            "/bin/sh",
+            "-c",
+            "printf 'SCHEMA=[%s]\\n' \"$GSETTINGS_SCHEMA_DIR\"; sleep 5",
+        ]),
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    assert!(wait_for_text(&mut session, "SCHEMA=[]"));
+
+    session
+        .signal(rustix::process::Signal::TERM)
+        .expect("signalled");
+    reap(&mut session);
 }

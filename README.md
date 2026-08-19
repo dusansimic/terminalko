@@ -23,8 +23,12 @@ per user, and exits by itself once it has no windows and no sessions. Ten
 end-to-end tests drive the real binary, including a session that survives its
 window disconnecting entirely.
 
-**The window does not use it yet** — it still spawns its own children. That
-switch, and `terminalkoctl`, are what remain of M3.
+**The window uses it.** Opening a session asks the agent to start it and hands
+the terminal the pty that comes back; closing a page detaches a persistent
+session and stops one that is not. Sessions marked persistent keep running when
+their window closes, and reattaching replays the output produced in between.
+
+`terminalkoctl` is what remains of M3.
 
 Still to come: the session types below (M4) and preferences (M5). Sessions whose
 type is not `local` refuse to start until M4.
@@ -77,8 +81,9 @@ mprocs
 ```
 
 `build-aux/smoke.sh` runs the app on a private D-Bus session with a throwaway
-settings backend, drives its actions over `org.gtk.Actions`, and fails if
-anything warns. It needs a display, so it is separate from `ci.sh`:
+settings backend and a session agent of its own, drives its actions over
+`org.gtk.Actions`, and fails if anything warns. It needs a display, so it is
+separate from `ci.sh`:
 
 ```sh
 ./build-aux/smoke.sh

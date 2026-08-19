@@ -6,14 +6,17 @@
 //! UI. See `docs/spec/session-sidebar.md`.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::os::fd::OwnedFd;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
 use terminalko_config::{Session, SessionKind, Store, WindowState};
+use terminalko_proto::{Event, Request, State};
 
 use crate::accent;
+use crate::link::AgentLink;
 use crate::page::TkPage;
 
 /// Section title for sessions that belong to no folder. Only shown when there
@@ -38,8 +41,14 @@ mod imp {
         pub settings: terminalko_config::Settings,
         pub store: Store,
 
-        /// Pages for running sessions, by session id.
+        /// Pages for sessions shown in this window, by session id.
         pub pages: RefCell<HashMap<String, TkPage>>,
+        /// The connection to the session agent, absent if it could not be
+        /// reached.
+        pub link: RefCell<Option<AgentLink>>,
+        /// Sessions the agent says are running — including ones this window has
+        /// no page for, so the sidebar can show work happening elsewhere.
+        pub running: RefCell<HashSet<String>>,
         /// Session id for each sidebar row, in display order.
         pub order: RefCell<Vec<String>>,
         /// The session a context menu was opened on.
@@ -72,6 +81,7 @@ mod imp {
             obj.setup_actions();
             obj.setup_sidebar();
             obj.setup_tab_view();
+            obj.setup_agent();
             obj.restore_window_state();
             obj.load_sessions();
         }
@@ -81,7 +91,12 @@ mod imp {
 
     impl WindowImpl for TkWindow {
         fn close_request(&self) -> glib::Propagation {
-            self.obj().save_window_state();
+            let obj = self.obj();
+            obj.save_window_state();
+            // Hand every pty back before going away: a persistent session keeps
+            // running, and one that is not persistent is stopped rather than
+            // orphaned.
+            obj.release_all_sessions();
             self.parent_close_request()
         }
     }
@@ -231,7 +246,15 @@ impl TkWindow {
     fn rebuild_sidebar(&self) {
         let imp = self.imp();
         let layout = imp.store.layout();
-        let running: Vec<String> = imp.pages.borrow().keys().cloned().collect();
+        // A session running in the agent counts as running even when this
+        // window has no page for it.
+        let running: Vec<String> = imp
+            .running
+            .borrow()
+            .iter()
+            .cloned()
+            .chain(imp.pages.borrow().keys().cloned())
+            .collect();
 
         let previously_selected = self.selected_session_id();
 
@@ -320,7 +343,9 @@ impl TkWindow {
             glib::Propagation::Proceed,
             move |_, page| {
                 if let Ok(child) = page.child().downcast::<TkPage>() {
-                    window.imp().pages.borrow_mut().remove(&child.session_id());
+                    let id = child.session_id();
+                    window.release_session(&id);
+                    window.imp().pages.borrow_mut().remove(&id);
                 }
                 glib::idle_add_local_once(glib::clone!(
                     #[weak]
@@ -376,14 +401,13 @@ impl TkWindow {
 
     // -- sessions -----------------------------------------------------------
 
-    /// Selects a session, starting it if it is not running.
+    /// Selects a session, asking the agent to start it if it is not running.
     fn open_session(&self, id: &str) {
         let imp = self.imp();
 
         if let Some(page) = imp.pages.borrow().get(id).cloned() {
-            if let Some(tab_page) = imp.tab_view.page(&page).into() {
-                imp.tab_view.set_selected_page(&tab_page);
-            }
+            let tab_page = imp.tab_view.page(&page);
+            imp.tab_view.set_selected_page(&tab_page);
             page.focus_terminal();
             return;
         }
@@ -391,7 +415,7 @@ impl TkWindow {
         let session = imp.store.session(id);
 
         // Only local sessions can start yet; the spawn strategies for the other
-        // kinds arrive with the session agent.
+        // kinds arrive with the session types.
         if session.kind() != SessionKind::Local {
             self.report(&format!(
                 "{} sessions cannot start yet",
@@ -402,16 +426,6 @@ impl TkWindow {
 
         let page = TkPage::new(&session);
         page.set_accent(imp.store.resolved_colour(&session).as_deref());
-
-        page.connect_closure(
-            "exited",
-            false,
-            glib::closure_local!(
-                #[weak(rename_to = window)]
-                self,
-                move |page: TkPage, _status: i32| window.session_exited(&page)
-            ),
-        );
 
         page.connect_closure(
             "title-changed",
@@ -428,32 +442,174 @@ impl TkWindow {
         tab_page.set_icon(Some(&gio::ThemedIcon::new(session.kind().icon_name())));
 
         imp.pages.borrow_mut().insert(id.to_owned(), page.clone());
-
-        page.start(&session);
-
         imp.tab_view.set_selected_page(&tab_page);
+
+        // Start is harmless when the session is already running — the agent says
+        // so and the attach that follows succeeds anyway.
+        let (columns, rows) = page.terminal_size();
+        self.request(&Request::Start {
+            id: id.to_owned(),
+            spec: None,
+        });
+        self.request(&Request::Attach {
+            id: id.to_owned(),
+            columns,
+            rows,
+        });
+
         self.rebuild_sidebar();
         page.focus_terminal();
     }
 
-    /// A session's command ended: its page goes away, the session stays
-    /// configured.
-    fn session_exited(&self, page: &TkPage) {
-        let imp = self.imp();
-        imp.pages.borrow_mut().remove(&page.session_id());
-
-        if let Some(tab_page) = imp.tab_view.page(page).into() {
-            imp.tab_view.close_page(&tab_page);
-        }
-
-        self.rebuild_sidebar();
-    }
-
-    /// Closes the page of a session without forgetting the session.
+    /// Closes a session's page. The session itself keeps running when it is
+    /// persistent, and is stopped when it is not.
     fn close_session(&self, id: &str) {
         let page = self.imp().pages.borrow().get(id).cloned();
         if let Some(page) = page {
-            self.session_exited(&page);
+            let tab_page = self.imp().tab_view.page(&page);
+            self.imp().tab_view.close_page(&tab_page);
+        }
+    }
+
+    /// Lets go of a session, deciding by configuration whether it should keep
+    /// running without a window.
+    ///
+    /// The widget side needs no work: the page's terminal releases the
+    /// descriptor when it is destroyed, and VTE cannot be asked to let go of a
+    /// pty explicitly without crashing (see `examples/pty_detach.rs`).
+    fn release_session(&self, id: &str) {
+        let persistent = self.imp().store.session(id).persistent();
+
+        if persistent {
+            self.request(&Request::Detach { id: id.to_owned() });
+        } else {
+            self.request(&Request::Stop { id: id.to_owned() });
+        }
+    }
+
+    fn release_all_sessions(&self) {
+        let ids: Vec<String> = self.imp().pages.borrow().keys().cloned().collect();
+        for id in ids {
+            self.release_session(&id);
+        }
+    }
+
+    // -- the agent ----------------------------------------------------------
+
+    fn setup_agent(&self) {
+        match AgentLink::connect() {
+            Ok(link) => {
+                link.on_event(glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move |event, descriptor| window.handle_agent_event(event, descriptor)
+                ));
+                *self.imp().link.borrow_mut() = Some(link);
+            }
+            Err(error) => {
+                glib::g_warning!(
+                    "terminalko",
+                    "could not reach the session agent at {}: {error}",
+                    crate::link::socket_description()
+                );
+            }
+        }
+    }
+
+    /// Sends a request, complaining once rather than repeatedly if the agent has
+    /// gone.
+    fn request(&self, request: &Request) {
+        let link = self.imp().link.borrow().clone();
+
+        let Some(link) = link else {
+            self.report("there is no session agent to talk to");
+            return;
+        };
+
+        if let Err(error) = link.send(request) {
+            glib::g_warning!("terminalko", "the agent did not take a request: {error}");
+        }
+    }
+
+    fn handle_agent_event(&self, event: Event, descriptor: Option<OwnedFd>) {
+        match event {
+            Event::Welcome { .. } => self.request(&Request::ListSessions),
+
+            Event::Sessions(sessions) => {
+                let running = sessions
+                    .iter()
+                    .filter(|session| session.state.is_running())
+                    .map(|session| session.id.clone())
+                    .collect();
+                *self.imp().running.borrow_mut() = running;
+                self.rebuild_sidebar();
+            }
+
+            Event::Attached { id, replay, .. } => {
+                let Some(descriptor) = descriptor else {
+                    glib::g_warning!("terminalko", "{id} was attached without a descriptor");
+                    return;
+                };
+
+                let page = self.imp().pages.borrow().get(&id).cloned();
+                if let Some(page) = page {
+                    if let Err(error) = page.attach_pty(descriptor, &replay) {
+                        page.show_notice(&format!("could not take over the terminal: {error}"));
+                    }
+                    page.focus_terminal();
+                }
+
+                self.imp().running.borrow_mut().insert(id);
+                self.rebuild_sidebar();
+            }
+
+            Event::StateChanged { id, state } => {
+                let mut running = self.imp().running.borrow_mut();
+                if matches!(state, State::Running { .. }) {
+                    running.insert(id);
+                } else {
+                    running.remove(&id);
+                }
+                drop(running);
+                self.rebuild_sidebar();
+            }
+
+            Event::Exited {
+                id,
+                code,
+                will_restart,
+            } => {
+                self.imp().running.borrow_mut().remove(&id);
+
+                let page = self.imp().pages.borrow().get(&id).cloned();
+                if let Some(page) = page {
+                    if will_restart {
+                        // Keep the page: the agent is bringing the session back,
+                        // and a window that vanished and reappeared would be
+                        // worse than one that says what happened. The spent pty
+                        // stays attached until the restarted session replaces it.
+                        page.show_notice(&format!("exited with {code} · restarting"));
+                    } else {
+                        let tab_page = self.imp().tab_view.page(&page);
+                        self.imp().tab_view.close_page(&tab_page);
+                    }
+                }
+
+                self.rebuild_sidebar();
+            }
+
+            Event::Error { id, message } => {
+                // A session that is already running is the ordinary case when
+                // opening one from the sidebar, not a problem worth reporting.
+                if message.contains("already running") {
+                    return;
+                }
+
+                match id.and_then(|id| self.imp().pages.borrow().get(&id).cloned()) {
+                    Some(page) => page.show_notice(&message),
+                    None => self.report(&message),
+                }
+            }
         }
     }
 

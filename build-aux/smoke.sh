@@ -29,10 +29,25 @@ if [ ! -f "$schema_dir/gschemas.compiled" ]; then
   exit 1
 fi
 config_dir="$(mktemp -d)"
-trap 'rm -rf "$config_dir"' EXIT
+cleanup() {
+  [ -n "${app:-}" ] && kill "$app" 2>/dev/null
+  [ -n "${agent:-}" ] && kill "$agent" 2>/dev/null
+  rm -rf "$config_dir"
+  # Some shells take the trap's last status as the script's, and killing a
+  # process that has already gone is not a failure of this test.
+  true
+}
+trap cleanup EXIT
 
 export XDG_CONFIG_HOME="$config_dir"
 export GSETTINGS_SCHEMA_DIR="$schema_dir"
+# The window talks to a session agent. Give it a socket directory of its own so
+# this test cannot reach — or leave sessions in — the real one. Note this is
+# TK_RUNTIME_DIR and not XDG_RUNTIME_DIR: the Wayland socket lives in the latter,
+# and a window that cannot find it cannot open a display.
+export TK_RUNTIME_DIR="$config_dir/runtime"
+mkdir -p "$TK_RUNTIME_DIR"
+export TK_AGENT_PATH="$root/target/debug/terminalko-agent"
 # The keyfile backend keeps settings in $XDG_CONFIG_HOME/glib-2.0/settings and
 # needs no service, so writes are both isolated and observable. dconf would not
 # be: its writes are proxied to a session service that has its own environment,
@@ -56,6 +71,12 @@ gsettings set me.dusansimic.terminalko font-scale 1.0
 idle="$config_dir/idle-shell.sh"
 printf '#!/bin/sh\nsleep 20\n' > "$idle"
 chmod +x "$idle"
+
+# Start the agent explicitly with a short idle timeout, rather than letting the
+# window start one that would outlive the test by five minutes.
+SHELL="$idle" "$TK_AGENT_PATH" --idle-timeout 5 \
+  >"$config_dir/agent-out" 2>"$config_dir/agent-err" &
+agent=$!
 
 SHELL="$idle" G_DEBUG=fatal-warnings "$root/target/debug/terminalko" \
   >"$config_dir/out" 2>"$config_dir/err" &
@@ -226,6 +247,20 @@ else
   check "the session tree survived a restart" "$(gsettings get $schema sessions)" "$sessions_before"
   # A second run must not invent another default session.
   check "no duplicate default session" "$(gsettings get $schema sessions)" "$sessions_before"
+
+  if kill -0 "$agent" 2>/dev/null; then
+    echo "ok: the agent outlived the window"
+  else
+    echo "FAIL: the agent died with the window"
+    failures=$((failures + 1))
+  fi
+fi
+
+if [ -S "$TK_RUNTIME_DIR/agent.sock" ]; then
+  echo "ok: the agent is listening in its own runtime directory"
+else
+  echo "FAIL: no agent socket at $TK_RUNTIME_DIR/agent.sock"
+  failures=$((failures + 1))
 fi
 
 kill $app 2>/dev/null || true
@@ -243,3 +278,4 @@ if [ "$failures" -ne 0 ]; then
 fi
 
 echo "smoke: OK"
+exit 0

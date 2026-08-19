@@ -21,6 +21,20 @@ use terminalko_proto::State;
 use crate::pty;
 use crate::ring::Ring;
 
+/// What terminal Terminalko claims to be. VTE implements xterm's sequences with
+/// 256 colours, and `xterm-256color` is the entry every system has.
+const TERM: &str = "xterm-256color";
+
+/// Variables that belong to the agent and must not reach a session. The
+/// GSettings ones are how an uninstalled build finds its schema; leaking them
+/// would point every shell at a development build's files.
+const NOT_INHERITED: &[&str] = &[
+    "GSETTINGS_SCHEMA_DIR",
+    "GSETTINGS_BACKEND",
+    "TK_AGENT_PATH",
+    "TK_RUNTIME_DIR",
+];
+
 /// What to run.
 #[derive(Debug, Clone)]
 pub struct Spec {
@@ -80,6 +94,18 @@ impl Session {
         if let Some(cwd) = &spec.cwd {
             command.current_dir(expand_home(cwd));
         }
+
+        for key in NOT_INHERITED {
+            command.env_remove(key);
+        }
+
+        // The agent spawns the child, so describing the terminal is its job. A
+        // session's own environment is applied afterwards and therefore wins.
+        command.env("TERM", TERM);
+        command.env("COLORTERM", "truecolor");
+        command.env("TERM_PROGRAM", "terminalko");
+        command.env("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION"));
+
         for (key, value) in &spec.env {
             command.env(key, value);
         }
