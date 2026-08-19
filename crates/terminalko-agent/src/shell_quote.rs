@@ -1,7 +1,8 @@
-//! Quoting text that Terminalko types into a session on the user's behalf.
+//! Quoting text that Terminalko hands to a shell on the user's behalf.
 //!
-//! Dropped files arrive as paths and get typed at the prompt, so they must
-//! survive word splitting, globbing and expansion in any POSIX shell.
+//! Two callers, one rule: dropped files are typed at a prompt as paths, and an
+//! ssh session's working directory is sent as a remote `cd`. Both must survive
+//! word splitting, globbing and expansion in any POSIX shell.
 
 /// Characters safe to leave unquoted in every POSIX shell.
 fn is_safe(character: char) -> bool {

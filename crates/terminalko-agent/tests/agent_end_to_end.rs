@@ -485,3 +485,39 @@ fn reading_helper_handles_a_closed_descriptor() {
     let mut buffer = [0_u8; 4];
     assert_eq!(file.read(&mut buffer).unwrap_or(0), 0);
 }
+
+#[test]
+fn the_agent_reports_what_a_session_could_connect_to() {
+    let harness = Harness::start("60");
+    let mut client = harness.connect();
+    hello(&mut client);
+
+    client.send(&Request::Discover).expect("sent");
+
+    // The agent asks up to four runtimes, each with two seconds of patience, so
+    // the worst case is longer than the usual wait allows.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut discovered = None;
+    while Instant::now() < deadline && discovered.is_none() {
+        match client.poll_event() {
+            Ok(Some((event @ Event::Discovered { .. }, _))) => discovered = Some(event),
+            Ok(Some(_)) => {}
+            Ok(None) => sleep(TICK),
+            Err(error) => panic!("the connection failed: {error}"),
+        }
+    }
+    let event = discovered.expect("a discovery should arrive");
+
+    // What is installed differs from machine to machine, so this checks the shape
+    // rather than the contents: the answer arrives, and every container names a
+    // runtime.
+    let Event::Discovered { containers, .. } = event else {
+        panic!("expected a discovery");
+    };
+    assert!(
+        containers
+            .iter()
+            .all(|container| !container.runtime.is_empty() && !container.name.is_empty()),
+        "a container with no name or runtime cannot be entered: {containers:?}"
+    );
+}

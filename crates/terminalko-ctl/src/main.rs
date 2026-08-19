@@ -6,7 +6,7 @@
 mod resolve;
 
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use resolve::Candidate;
 use terminalko_agent::client::Client;
@@ -32,14 +32,7 @@ fn main() -> ExitCode {
 
     let outcome = match arguments.first().map(String::as_str) {
         Some("list") => list(),
-        Some("start") => with_session(&arguments, |client, id| {
-            client.send(&Request::Start {
-                id: id.to_owned(),
-                spec: None,
-            })?;
-            println!("starting {id}");
-            Ok(())
-        }),
+        Some("start") => start(&arguments),
         Some("stop") => with_session(&arguments, |client, id| {
             client.send(&Request::Stop { id: id.to_owned() })?;
             println!("stopping {id}");
@@ -151,6 +144,59 @@ fn with_session(
     handshake(&mut client)?;
 
     operation(&mut client, &id).map_err(|error| error.to_string())
+}
+
+/// Starts a session and waits long enough to say what happened.
+///
+/// Without this the command would exit before the agent's answer, and a session
+/// that cannot start — an ssh session with no host, a runtime that is not
+/// installed — would look like a success.
+fn start(arguments: &[String]) -> Result<(), String> {
+    let query = arguments
+        .get(1)
+        .ok_or_else(|| format!("start needs a session\n\n{USAGE}"))?;
+
+    let id = find(query)?;
+    let mut client = connect().map_err(|error| error.to_string())?;
+    handshake(&mut client)?;
+
+    client
+        .send(&Request::Start {
+            id: id.clone(),
+            spec: None,
+        })
+        .map_err(|error| error.to_string())?;
+
+    let deadline = Instant::now() + PATIENCE;
+
+    while Instant::now() < deadline {
+        match client.wait_for_event(Duration::from_millis(250)) {
+            Ok(Some((Event::Error { id: which, message }, _)))
+                if which.as_deref() == Some(id.as_str()) || which.is_none() =>
+            {
+                return Err(message);
+            }
+            Ok(Some((Event::StateChanged { id: which, state }, _)))
+                if which == id && state.is_running() =>
+            {
+                println!("started {query}");
+                return Ok(());
+            }
+            Ok(Some((
+                Event::Exited {
+                    id: which, code, ..
+                },
+                _,
+            ))) if which == id => {
+                return Err(format!("it exited immediately with {code}"));
+            }
+            // Anything else is about another session.
+            Ok(_) => {}
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+
+    Err("the agent did not say whether it started".to_owned())
 }
 
 fn signal(arguments: &[String]) -> Result<(), String> {

@@ -7,9 +7,12 @@
 
 pub mod agent;
 pub mod client;
+pub mod discover;
 pub mod fdpass;
+pub mod launch;
 pub mod paths;
 pub mod pty;
 pub mod ring;
 pub mod server;
 pub mod session;
+pub mod shell_quote;

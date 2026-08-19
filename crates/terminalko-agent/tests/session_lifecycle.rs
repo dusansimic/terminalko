@@ -20,9 +20,8 @@ fn spec(command: &[&str]) -> Spec {
     Spec {
         id: "test".to_owned(),
         command: command.iter().map(|part| (*part).to_owned()).collect(),
-        cwd: None,
-        env: Vec::new(),
         persistent: true,
+        ..Spec::default()
     }
 }
 
@@ -262,9 +261,8 @@ fn a_sessions_own_environment_wins() {
                 "-c".to_owned(),
                 "printf 'TERM=%s\\n' \"$TERM\"; sleep 5".to_owned(),
             ],
-            cwd: None,
             env: vec![("TERM".to_owned(), "dumb".to_owned())],
-            persistent: false,
+            ..Spec::default()
         },
         80,
         24,

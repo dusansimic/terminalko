@@ -13,6 +13,7 @@ terminalko-proto = { path = "../terminalko-proto" }
 gio = "0.22"
 glib = "0.22"
 libc = "0.2"
+serde_json = "1"
 rustix = { version = "1.1", features = ["pty", "process", "termios", "net", "fs", "stdio"] }
 
 [lints.clippy]

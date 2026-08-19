@@ -94,6 +94,16 @@
       <description>Whether to restart the session when its command exits.</description>
     </key>
 
+    <key name="allow-privileged-autostart" type="b">
+      <default>false</default>
+      <summary>Allow a root session to start by itself</summary>
+      <description>
+        A session of type root does not start automatically unless this is set:
+        an unattended privilege prompt at login is bad for the user and worse for
+        security.
+      </description>
+    </key>
+
     <key name="confirm-close" type="b">
       <default>false</default>
       <summary>Confirm before closing</summary>

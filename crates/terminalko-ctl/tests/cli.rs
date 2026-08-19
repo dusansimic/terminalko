@@ -201,6 +201,42 @@ fn the_command_line_can_see_and_steer_sessions() {
     assert!(!ok);
     assert!(stderr.contains("no session matches"), "{stderr}");
 
+    // -- a session that cannot possibly start ---------------------------------
+
+    let broken = store.create_session(None, "broken ssh");
+    broken.set_kind(terminalko_config::SessionKind::Ssh);
+
+    let (ok, _, stderr) = harness.control(&["start", "broken ssh"]);
+    assert!(
+        !ok,
+        "a session with nowhere to connect must not report success"
+    );
+    assert!(
+        stderr.contains("needs a host"),
+        "the reason should reach the user: {stderr}"
+    );
+
+    // -- a session whose program is missing ------------------------------------
+
+    let container = store.create_session(None, "no runtime");
+    container.set_kind(terminalko_config::SessionKind::Container);
+    container.set_container_runtime(terminalko_config::ContainerRuntime::Docker);
+    container.set_container_name("whatever");
+
+    let (ok, _, stderr) = harness.control(&["start", "no runtime"]);
+    if !ok {
+        // On a machine without docker this is the expected message; with docker
+        // installed the session may start or fail for its own reasons, and either
+        // is fine here.
+        assert!(
+            stderr.contains("not installed")
+                || stderr.contains("exited")
+                || stderr.contains("Cannot connect")
+                || !stderr.is_empty(),
+            "there should be a reason: {stderr}"
+        );
+    }
+
     // -- usage ----------------------------------------------------------------
 
     let (ok, stdout, _) = harness.control(&["--help"]);

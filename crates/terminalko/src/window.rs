@@ -12,7 +12,7 @@ use std::os::fd::OwnedFd;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use terminalko_config::{Session, SessionKind, Store, WindowState};
+use terminalko_config::{ContainerRuntime, Session, SessionKind, Store, WindowState};
 use terminalko_proto::{Event, Request, State};
 
 use crate::accent;
@@ -37,6 +37,8 @@ mod imp {
         pub tab_view: TemplateChild<adw::TabView>,
         #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
+        #[template_child]
+        pub new_button: TemplateChild<gtk::MenuButton>,
 
         pub settings: terminalko_config::Settings,
         pub store: Store,
@@ -49,6 +51,10 @@ mod imp {
         /// Sessions the agent says are running — including ones this window has
         /// no page for, so the sidebar can show work happening elsewhere.
         pub running: RefCell<HashSet<String>>,
+        /// Hosts from the user's ssh configuration, as the agent found them.
+        pub hosts: RefCell<Vec<String>>,
+        /// Containers the installed runtimes know about: runtime, name, running.
+        pub containers: RefCell<Vec<(String, String, bool)>>,
         /// Session id for each sidebar row, in display order.
         pub order: RefCell<Vec<String>>,
         /// The session a context menu was opened on.
@@ -413,17 +419,6 @@ impl TkWindow {
         }
 
         let session = imp.store.session(id);
-
-        // Only local sessions can start yet; the spawn strategies for the other
-        // kinds arrive with the session types.
-        if session.kind() != SessionKind::Local {
-            self.report(&format!(
-                "{} sessions cannot start yet",
-                session.kind().nick()
-            ));
-            return;
-        }
-
         let page = TkPage::new(&session);
         page.set_accent(imp.store.resolved_colour(&session).as_deref());
 
@@ -533,7 +528,11 @@ impl TkWindow {
 
     fn handle_agent_event(&self, event: Event, descriptor: Option<OwnedFd>) {
         match event {
-            Event::Welcome { .. } => self.request(&Request::ListSessions),
+            Event::Welcome { .. } => {
+                self.request(&Request::ListSessions);
+                // What a new session could connect to, for the New menu.
+                self.request(&Request::Discover);
+            }
 
             Event::Sessions(sessions) => {
                 let running = sessions
@@ -596,6 +595,15 @@ impl TkWindow {
                 }
 
                 self.rebuild_sidebar();
+            }
+
+            Event::Discovered { hosts, containers } => {
+                *self.imp().hosts.borrow_mut() = hosts;
+                *self.imp().containers.borrow_mut() = containers
+                    .into_iter()
+                    .map(|container| (container.runtime, container.name, container.running))
+                    .collect();
+                self.rebuild_new_menu();
             }
 
             Event::Error { id, message } => {
@@ -746,6 +754,25 @@ impl TkWindow {
                 .build(),
             // Named variants skip the dialog. They exist for scripting and for
             // the smoke test, and are what a future `terminalkoctl` will drive.
+            gio::ActionEntry::builder("session-new-ssh")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(host) = parameter.and_then(glib::Variant::str) {
+                        window.create_ssh_session(host);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-new-container")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(spec) = parameter.and_then(glib::Variant::str) {
+                        window.create_container_session(spec);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-new-root")
+                .activate(|window: &Self, _, _| window.create_root_session())
+                .build(),
             gio::ActionEntry::builder("session-new-named")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate(|window: &Self, _, parameter| {
@@ -824,6 +851,109 @@ impl TkWindow {
             .map(|folder| folder.id().to_owned());
 
         let session = self.store().create_session(folder.as_deref(), name);
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
+
+    /// Rebuilds the New menu around what the agent found.
+    ///
+    /// Submenus for ssh and containers appear only when there is something in
+    /// them: an empty "Containers" submenu would suggest Terminalko had looked
+    /// and found the machine wanting, rather than that podman is not installed.
+    fn rebuild_new_menu(&self) {
+        let imp = self.imp();
+        let menu = gio::Menu::new();
+
+        let first = gio::Menu::new();
+        first.append(Some("New _Session"), Some("win.session-new"));
+        first.append(Some("New _Folder"), Some("win.folder-new"));
+        menu.append_section(None, &first);
+
+        let hosts = imp.hosts.borrow();
+        if !hosts.is_empty() {
+            let submenu = gio::Menu::new();
+            for host in hosts.iter() {
+                let item = gio::MenuItem::new(Some(host), None);
+                item.set_action_and_target_value(
+                    Some("win.session-new-ssh"),
+                    Some(&host.to_variant()),
+                );
+                submenu.append_item(&item);
+            }
+            menu.append_submenu(Some("SSH _Host"), &submenu);
+        }
+
+        let containers = imp.containers.borrow();
+        if !containers.is_empty() {
+            let submenu = gio::Menu::new();
+            for (runtime, name, running) in containers.iter() {
+                // Say which are not running: entering one starts it only if the
+                // session is configured to, and it is better to know beforehand.
+                let label = if *running {
+                    format!("{name} ({runtime})")
+                } else {
+                    format!("{name} ({runtime}, stopped)")
+                };
+
+                let item = gio::MenuItem::new(Some(&label), None);
+                item.set_action_and_target_value(
+                    Some("win.session-new-container"),
+                    Some(&format!("{runtime}/{name}").to_variant()),
+                );
+                submenu.append_item(&item);
+            }
+            menu.append_submenu(Some("_Container"), &submenu);
+        }
+
+        let last = gio::Menu::new();
+        last.append(Some("New _Root Session"), Some("win.session-new-root"));
+        menu.append_section(None, &last);
+
+        imp.new_button.set_menu_model(Some(&menu));
+    }
+
+    /// Creates a session beside the selection, without opening it.
+    fn add_session(&self, name: &str) -> Session {
+        let folder = self
+            .selected_session_id()
+            .and_then(|id| self.store().folder_of(&id))
+            .map(|folder| folder.id().to_owned());
+
+        self.store().create_session(folder.as_deref(), name)
+    }
+
+    fn create_ssh_session(&self, host: &str) {
+        let session = self.add_session(host);
+        session.set_kind(SessionKind::Ssh);
+        session.set_ssh_host(host);
+
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
+
+    /// `spec` is `runtime/name`, as the menu built it.
+    fn create_container_session(&self, spec: &str) {
+        let Some((runtime, name)) = spec.split_once('/') else {
+            self.report(&format!("{spec} is not a container"));
+            return;
+        };
+
+        let session = self.add_session(name);
+        session.set_kind(SessionKind::Container);
+        session.set_container_runtime(container_runtime(runtime));
+        session.set_container_name(name);
+
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
+
+    /// Root sessions are red by default, because "which terminal am I root in"
+    /// should be answerable from across the room.
+    fn create_root_session(&self) {
+        let session = self.add_session("root");
+        session.set_kind(SessionKind::Root);
+        session.set_colour(Some("red"));
+
         self.rebuild_sidebar();
         self.open_session(session.id());
     }
@@ -1136,6 +1266,17 @@ fn paste_preview(text: &str) -> gtk::Widget {
     scrolled.upcast()
 }
 
+/// Reads a runtime name as the New menu wrote it. An unknown one falls back
+/// rather than refusing, since the menu and the agent could be different builds.
+fn container_runtime(nick: &str) -> ContainerRuntime {
+    match nick {
+        "docker" => ContainerRuntime::Docker,
+        "toolbox" => ContainerRuntime::Toolbox,
+        "distrobox" => ContainerRuntime::Distrobox,
+        _ => ContainerRuntime::Podman,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1158,5 +1299,18 @@ mod tests {
     #[test]
     fn very_long_text_asks() {
         assert!(needs_confirmation(&"a".repeat(PASTE_GUARD_LENGTH + 1)));
+    }
+
+    #[test]
+    fn runtime_names_from_the_menu_are_understood() {
+        assert_eq!(container_runtime("podman"), ContainerRuntime::Podman);
+        assert_eq!(container_runtime("docker"), ContainerRuntime::Docker);
+        assert_eq!(container_runtime("toolbox"), ContainerRuntime::Toolbox);
+        assert_eq!(container_runtime("distrobox"), ContainerRuntime::Distrobox);
+    }
+
+    #[test]
+    fn an_unknown_runtime_name_falls_back() {
+        assert_eq!(container_runtime("rkt"), ContainerRuntime::Podman);
     }
 }

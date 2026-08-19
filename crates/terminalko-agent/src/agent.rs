@@ -8,9 +8,10 @@ use std::collections::HashMap;
 use std::io;
 use std::time::Duration;
 
-use terminalko_config::{RestartPolicy, Store};
+use terminalko_config::{RestartPolicy, SessionKind, Store};
 use terminalko_proto::{SessionInfo, SessionSpec, State};
 
+use crate::launch::Launch;
 use crate::session::{Session, Spec};
 
 /// Terminal size used for a session nothing has attached to yet. The first
@@ -148,6 +149,9 @@ impl Agent {
             }
         }
 
+        // A container session may be asked to bring its container up first.
+        Session::start_container(spec)?;
+
         let session = Session::start(spec, DEFAULT_COLUMNS, DEFAULT_ROWS)?;
         self.sessions.insert(spec.id.clone(), session);
 
@@ -198,7 +202,7 @@ impl Agent {
             .layout()
             .sessions()
             .iter()
-            .filter(|session| session.autostart())
+            .filter(|session| session.may_autostart())
             .map(spec_from_config)
             .collect()
     }
@@ -234,9 +238,37 @@ fn spec_from_config(session: &terminalko_config::Session) -> Spec {
         cwd: session.cwd(),
         env: session.env().into_iter().collect(),
         persistent: session.persistent(),
+        launch: launch_from_config(session),
     }
 }
 
+/// Reads what a session connects to out of its configuration.
+fn launch_from_config(session: &terminalko_config::Session) -> Launch {
+    match session.kind() {
+        SessionKind::Local => Launch::Local {
+            login_shell: session.login_shell(),
+        },
+        SessionKind::Ssh => Launch::Ssh {
+            host: session.ssh_host(),
+            port: session.ssh_port(),
+            user: session.ssh_user(),
+            extra: session.ssh_extra_args(),
+        },
+        SessionKind::Container => Launch::Container {
+            runtime: session.container_runtime(),
+            name: session.container_name(),
+            autostart: session.container_autostart(),
+        },
+        SessionKind::Root => Launch::Root {
+            method: session.escalation(),
+            user: session.escalation_user(),
+        },
+    }
+}
+
+/// A spec sent over the socket describes a local session. Anything else is
+/// configured, and the agent reads that configuration itself rather than trusting
+/// a window to describe how to become root.
 impl From<SessionSpec> for Spec {
     fn from(spec: SessionSpec) -> Self {
         Self {
@@ -245,6 +277,7 @@ impl From<SessionSpec> for Spec {
             cwd: spec.cwd,
             env: spec.env,
             persistent: spec.persistent,
+            launch: Launch::Local { login_shell: false },
         }
     }
 }
@@ -257,9 +290,7 @@ mod tests {
         Spec {
             id: id.to_owned(),
             command: command.iter().map(|part| (*part).to_owned()).collect(),
-            cwd: None,
-            env: Vec::new(),
-            persistent: false,
+            ..Spec::default()
         }
     }
 

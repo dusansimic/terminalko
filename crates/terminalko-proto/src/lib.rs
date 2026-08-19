@@ -69,6 +69,16 @@ pub struct SessionSpec {
     pub persistent: bool,
 }
 
+/// Something a session could connect to, as the agent found it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContainerSummary {
+    /// Runtime nickname: `podman`, `docker`, `toolbox` or `distrobox`.
+    pub runtime: String,
+    pub name: String,
+    pub image: String,
+    pub running: bool,
+}
+
 /// Window to agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Request {
@@ -103,6 +113,9 @@ pub enum Request {
         id: String,
     },
     ReloadConfig,
+    /// Asks what a new session could connect to: ssh hosts from the user's
+    /// configuration, and containers from whichever runtimes are installed.
+    Discover,
 }
 
 /// Agent to window.
@@ -135,6 +148,10 @@ pub enum Event {
     Error {
         id: Option<String>,
         message: String,
+    },
+    Discovered {
+        hosts: Vec<String>,
+        containers: Vec<ContainerSummary>,
     },
 }
 
@@ -290,6 +307,22 @@ mod tests {
         let decoded: Option<Event> = decode(&mut buffer).expect("decodes");
 
         assert_eq!(decoded, Some(event));
+    }
+
+    #[test]
+    fn discovery_survives_a_round_trip() {
+        let event = Event::Discovered {
+            hosts: vec!["git.example".to_owned()],
+            containers: vec![ContainerSummary {
+                runtime: "podman".to_owned(),
+                name: "api".to_owned(),
+                image: "alpine:3".to_owned(),
+                running: true,
+            }],
+        };
+
+        let mut buffer = encode(&event).expect("encodes");
+        assert_eq!(decode::<Event>(&mut buffer).expect("decodes"), Some(event));
     }
 
     #[test]

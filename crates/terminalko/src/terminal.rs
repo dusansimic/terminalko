@@ -16,7 +16,7 @@ use vte4::prelude::*;
 
 use crate::matcher::{self, MatchKind};
 use crate::palette;
-use crate::shell;
+use terminalko_agent::shell_quote;
 
 /// Characters treated as part of a word when double-clicking, so that paths,
 /// URLs and flags select in one go.
@@ -399,7 +399,7 @@ impl TkTerminal {
                 return false;
             }
 
-            self.insert_text(&shell::quote_all(paths.iter().map(String::as_str)));
+            self.insert_text(&shell_quote::quote_all(paths.iter().map(String::as_str)));
             return true;
         }
 
@@ -408,7 +408,7 @@ impl TkTerminal {
                 Some(path) => path.to_string_lossy().into_owned(),
                 None => file.uri().to_string(),
             };
-            self.insert_text(&shell::quote(&text));
+            self.insert_text(&shell_quote::quote(&text));
             return true;
         }
 

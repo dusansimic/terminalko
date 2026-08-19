@@ -30,12 +30,17 @@ their window closes, and reattaching replays the output produced in between.
 
 `terminalkoctl` looks at and steers sessions from a shell, so M3 is complete.
 
-Still to come: the session types below (M4) and preferences (M5). Sessions whose
-type is not `local` refuse to start until M4.
+**M4 in progress.** Sessions can be local, ssh, container (podman, docker,
+toolbox or distrobox) or root (sudo, run0 or pkexec). The New menu is filled from
+the user's ssh configuration and the containers the installed runtimes know
+about. Misconfigured sessions fail with a reason instead of a dead terminal.
+
+Still to come: a session editor for the type-specific settings, and preferences
+(M5).
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the
-session agent.
+session agent, session types.
 
 | Keys | |
 |---|---|

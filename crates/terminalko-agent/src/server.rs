@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use gio::prelude::*;
 use terminalko_config::{RestartPolicy, Store};
-use terminalko_proto::{Event, PROTOCOL_VERSION, Request, State};
+use terminalko_proto::{ContainerSummary, Event, PROTOCOL_VERSION, Request, State};
 
 use crate::agent::{AfterExit, Agent};
 use crate::client::write_all;
@@ -340,6 +340,27 @@ impl Server {
                         glib::g_debug!("terminalko-agent", "stopping {id} failed: {error}");
                     }
                 }
+            }
+
+            Request::Discover => {
+                // Asking the container tools takes a moment; they are only asked
+                // when a window is opening a menu, so a brief pause here is
+                // better than a background scan nobody wanted.
+                let containers = crate::discover::containers()
+                    .into_iter()
+                    .map(|container| ContainerSummary {
+                        runtime: container.runtime.nick().to_owned(),
+                        name: container.name,
+                        image: container.image,
+                        running: container.running,
+                    })
+                    .collect();
+
+                let event = Event::Discovered {
+                    hosts: crate::discover::ssh_hosts(),
+                    containers,
+                };
+                self.send(link, &event, None);
             }
 
             Request::ReloadConfig => {

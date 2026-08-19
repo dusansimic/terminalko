@@ -70,6 +70,80 @@ impl SessionKind {
     }
 }
 
+/// Which tool runs a container session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ContainerRuntime {
+    #[default]
+    Podman,
+    Docker,
+    Toolbox,
+    Distrobox,
+}
+
+impl ContainerRuntime {
+    fn from_nick(nick: &str) -> Self {
+        match nick {
+            "docker" => Self::Docker,
+            "toolbox" => Self::Toolbox,
+            "distrobox" => Self::Distrobox,
+            _ => Self::Podman,
+        }
+    }
+
+    #[must_use]
+    pub fn nick(self) -> &'static str {
+        match self {
+            Self::Podman => "podman",
+            Self::Docker => "docker",
+            Self::Toolbox => "toolbox",
+            Self::Distrobox => "distrobox",
+        }
+    }
+
+    /// The program that runs it.
+    #[must_use]
+    pub fn program(self) -> &'static str {
+        self.nick()
+    }
+}
+
+/// How a root session gains privileges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Escalation {
+    /// Prompts in the terminal, inheriting the pty. Predictable, so the default.
+    #[default]
+    Sudo,
+    /// systemd's replacement. Authenticates through polkit and allocates its own
+    /// pseudo-terminal.
+    Run0,
+    /// polkit as well, but strips the environment in ways that surprise people.
+    Pkexec,
+}
+
+impl Escalation {
+    fn from_nick(nick: &str) -> Self {
+        match nick {
+            "run0" => Self::Run0,
+            "pkexec" => Self::Pkexec,
+            _ => Self::Sudo,
+        }
+    }
+
+    #[must_use]
+    pub fn nick(self) -> &'static str {
+        match self {
+            Self::Sudo => "sudo",
+            Self::Run0 => "run0",
+            Self::Pkexec => "pkexec",
+        }
+    }
+
+    #[must_use]
+    pub fn program(self) -> &'static str {
+        self.nick()
+    }
+}
+
 /// What to do when a session's command exits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum RestartPolicy {
@@ -247,6 +321,125 @@ impl Session {
         // A root session is dangerous to close by accident regardless of what
         // was configured, so the type forces the guard on.
         self.settings.boolean("confirm-close") || self.kind() == SessionKind::Root
+    }
+
+    #[must_use]
+    pub fn ssh_host(&self) -> String {
+        self.settings.string("ssh-host").to_string()
+    }
+
+    pub fn set_ssh_host(&self, host: &str) {
+        write(
+            &self.settings,
+            "ssh-host",
+            self.settings.set_string("ssh-host", host),
+        );
+    }
+
+    #[must_use]
+    pub fn ssh_port(&self) -> u32 {
+        self.settings.uint("ssh-port")
+    }
+
+    /// Empty means whatever ssh would choose by itself.
+    #[must_use]
+    pub fn ssh_user(&self) -> String {
+        self.settings.string("ssh-user").to_string()
+    }
+
+    #[must_use]
+    pub fn ssh_extra_args(&self) -> Vec<String> {
+        self.settings
+            .strv("ssh-extra-args")
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    }
+
+    #[must_use]
+    pub fn container_runtime(&self) -> ContainerRuntime {
+        ContainerRuntime::from_nick(self.settings.string("container-runtime").as_str())
+    }
+
+    pub fn set_container_runtime(&self, runtime: ContainerRuntime) {
+        write(
+            &self.settings,
+            "container-runtime",
+            self.settings
+                .set_string("container-runtime", runtime.nick()),
+        );
+    }
+
+    #[must_use]
+    pub fn container_name(&self) -> String {
+        self.settings.string("container-name").to_string()
+    }
+
+    pub fn set_container_name(&self, name: &str) {
+        write(
+            &self.settings,
+            "container-name",
+            self.settings.set_string("container-name", name),
+        );
+    }
+
+    /// Whether starting the session also starts its container.
+    #[must_use]
+    pub fn container_autostart(&self) -> bool {
+        self.settings.boolean("container-autostart")
+    }
+
+    #[must_use]
+    pub fn escalation(&self) -> Escalation {
+        Escalation::from_nick(self.settings.string("escalation").as_str())
+    }
+
+    pub fn set_escalation(&self, escalation: Escalation) {
+        write(
+            &self.settings,
+            "escalation",
+            self.settings.set_string("escalation", escalation.nick()),
+        );
+    }
+
+    /// The user a root session becomes.
+    #[must_use]
+    pub fn escalation_user(&self) -> String {
+        let user = self.settings.string("escalation-user");
+        if user.is_empty() {
+            "root".to_owned()
+        } else {
+            user.to_string()
+        }
+    }
+
+    /// Whether a root session is permitted to start by itself.
+    #[must_use]
+    pub fn allow_privileged_autostart(&self) -> bool {
+        self.settings.boolean("allow-privileged-autostart")
+    }
+
+    pub fn set_allow_privileged_autostart(&self, allow: bool) {
+        write(
+            &self.settings,
+            "allow-privileged-autostart",
+            self.settings
+                .set_boolean("allow-privileged-autostart", allow),
+        );
+    }
+
+    /// Whether this session may start by itself.
+    ///
+    /// A root session must ask for it twice — `autostart` and
+    /// `allow-privileged-autostart` — because an unattended privilege prompt at
+    /// login is bad for the user and worse for security.
+    #[must_use]
+    pub fn may_autostart(&self) -> bool {
+        if !self.autostart() {
+            return false;
+        }
+
+        self.kind() != SessionKind::Root || self.allow_privileged_autostart()
     }
 
     /// Clears every key, leaving nothing behind in the backend.
@@ -965,6 +1158,86 @@ mod tests {
                 "closing a root session by accident must not be possible"
             );
         });
+    }
+
+    #[test]
+    fn a_root_session_does_not_autostart_without_being_asked_twice() {
+        with_store(|store| {
+            let session = store.create_session(None, "root shell");
+            session.set_autostart(true);
+            assert!(session.may_autostart(), "an ordinary session is enough");
+
+            session.set_kind(SessionKind::Root);
+            assert!(
+                !session.may_autostart(),
+                "a privilege prompt must not appear unasked at login"
+            );
+
+            session.set_allow_privileged_autostart(true);
+            assert!(session.may_autostart(), "explicit permission is honoured");
+        });
+    }
+
+    #[test]
+    fn a_session_that_is_not_set_to_autostart_never_does() {
+        with_store(|store| {
+            let session = store.create_session(None, "manual");
+            assert!(!session.may_autostart());
+
+            session.set_kind(SessionKind::Root);
+            session.set_allow_privileged_autostart(true);
+            assert!(
+                !session.may_autostart(),
+                "permission is not a request to start"
+            );
+        });
+    }
+
+    #[test]
+    fn ssh_and_container_settings_survive_a_round_trip() {
+        with_store(|store| {
+            let session = store.create_session(None, "remote");
+            session.set_kind(SessionKind::Ssh);
+            session.set_ssh_host("example.com");
+
+            let reread = store.session(session.id());
+            assert_eq!(reread.ssh_host(), "example.com");
+            assert_eq!(reread.ssh_port(), 22, "the default port applies");
+            assert!(reread.ssh_user().is_empty(), "empty means ssh decides");
+
+            session.set_kind(SessionKind::Container);
+            session.set_container_runtime(ContainerRuntime::Toolbox);
+            session.set_container_name("fedora-toolbox-44");
+
+            let reread = store.session(session.id());
+            assert_eq!(reread.container_runtime(), ContainerRuntime::Toolbox);
+            assert_eq!(reread.container_name(), "fedora-toolbox-44");
+        });
+    }
+
+    #[test]
+    fn a_root_session_becomes_root_unless_told_otherwise() {
+        with_store(|store| {
+            let session = store.create_session(None, "privileged");
+            assert_eq!(
+                session.escalation(),
+                Escalation::Sudo,
+                "the predictable one"
+            );
+            assert_eq!(session.escalation_user(), "root");
+
+            session.set_escalation(Escalation::Run0);
+            assert_eq!(store.session(session.id()).escalation(), Escalation::Run0);
+        });
+    }
+
+    #[test]
+    fn unknown_runtimes_and_escalations_fall_back() {
+        assert_eq!(
+            ContainerRuntime::from_nick("from-the-future"),
+            ContainerRuntime::Podman
+        );
+        assert_eq!(Escalation::from_nick("from-the-future"), Escalation::Sudo);
     }
 
     #[test]

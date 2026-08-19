@@ -18,6 +18,7 @@ use std::process::Command;
 
 use terminalko_proto::State;
 
+use crate::launch::{self, Launch, Plan};
 use crate::pty;
 use crate::ring::Ring;
 
@@ -36,7 +37,7 @@ const NOT_INHERITED: &[&str] = &[
 ];
 
 /// What to run.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Spec {
     pub id: String,
     /// Empty means the user's shell.
@@ -44,17 +45,24 @@ pub struct Spec {
     pub cwd: Option<String>,
     pub env: Vec<(String, String)>,
     pub persistent: bool,
+    /// What the session connects to, and how.
+    pub launch: Launch,
 }
 
 impl Spec {
-    /// The argument list to execute, resolving an empty command to the shell.
-    #[must_use]
-    pub fn argv(&self) -> Vec<String> {
-        if self.command.is_empty() {
-            vec![default_shell()]
-        } else {
-            self.command.clone()
-        }
+    /// The argument list to execute.
+    ///
+    /// # Errors
+    ///
+    /// If the configuration cannot describe a session, such as an ssh session
+    /// with no host.
+    pub fn argv(&self) -> Result<Vec<String>, String> {
+        launch::argv(&Plan {
+            launch: self.launch.clone(),
+            command: self.command.clone(),
+            cwd: self.cwd.clone(),
+            shell: default_shell(),
+        })
     }
 }
 
@@ -74,25 +82,77 @@ pub struct Session {
 }
 
 impl Session {
+    /// Brings a stopped container up, when the session asks for that.
+    ///
+    /// Runs to completion before the session starts, because entering a container
+    /// that is not running fails. `podman start` on a local container takes well
+    /// under a second; if that ever becomes a problem it wants doing
+    /// asynchronously, with the session held in `Starting` meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// If the runtime reports failure, with whatever it said.
+    pub fn start_container(spec: &Spec) -> io::Result<()> {
+        let Some(argv) = launch::start_container_command(&spec.launch) else {
+            return Ok(());
+        };
+
+        let Some((program, arguments)) = argv.split_first() else {
+            return Ok(());
+        };
+
+        let outcome = Command::new(program)
+            .args(arguments)
+            .stdin(std::process::Stdio::null())
+            .output()?;
+
+        if outcome.status.success() {
+            return Ok(());
+        }
+
+        let complaint = String::from_utf8_lossy(&outcome.stderr).trim().to_owned();
+        Err(io::Error::other(if complaint.is_empty() {
+            format!("{program} start failed")
+        } else {
+            complaint
+        }))
+    }
+
     /// Starts a child on a fresh pty.
     ///
     /// # Errors
     ///
     /// If a pty cannot be allocated or the program cannot be executed.
     pub fn start(spec: &Spec, columns: u16, rows: u16) -> io::Result<Self> {
-        let pair = pty::Pair::open()?;
-        pty::set_size(pair.master(), columns, rows)?;
+        // Everything that can be checked before a pty is allocated is checked
+        // first, so a misconfigured session fails with a readable message rather
+        // than a dead terminal.
+        if let Some(program) = spec.launch.program() {
+            if !launch::program_exists(program) {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("{program} is not installed"),
+                ));
+            }
+        }
 
-        let argv = spec.argv();
+        let argv = spec.argv().map_err(io::Error::other)?;
         let (program, arguments) = argv
             .split_first()
             .ok_or_else(|| io::Error::other("a session needs something to run"))?;
 
+        let pair = pty::Pair::open()?;
+        pty::set_size(pair.master(), columns, rows)?;
+
         let mut command = Command::new(program);
         command.args(arguments);
 
+        // A remote or in-container path does not exist here; those are handled in
+        // the argument list instead.
         if let Some(cwd) = &spec.cwd {
-            command.current_dir(expand_home(cwd));
+            if launch::uses_local_working_directory(&spec.launch) {
+                command.current_dir(expand_home(cwd));
+            }
         }
 
         for key in NOT_INHERITED {
@@ -353,13 +413,10 @@ mod tests {
     fn an_empty_command_becomes_the_shell() {
         let spec = Spec {
             id: "a".to_owned(),
-            command: Vec::new(),
-            cwd: None,
-            env: Vec::new(),
-            persistent: false,
+            ..Spec::default()
         };
 
-        assert_eq!(spec.argv(), vec![default_shell()]);
+        assert_eq!(spec.argv().expect("a plan"), vec![default_shell()]);
     }
 
     #[test]
@@ -367,12 +424,10 @@ mod tests {
         let spec = Spec {
             id: "a".to_owned(),
             command: vec!["htop".to_owned(), "-d".to_owned(), "5".to_owned()],
-            cwd: None,
-            env: Vec::new(),
-            persistent: false,
+            ..Spec::default()
         };
 
-        assert_eq!(spec.argv(), ["htop", "-d", "5"]);
+        assert_eq!(spec.argv().expect("a plan"), ["htop", "-d", "5"]);
     }
 
     #[test]

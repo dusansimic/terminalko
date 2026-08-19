@@ -9,7 +9,10 @@ use gio::prelude::*;
 
 pub mod session;
 
-pub use session::{Folder, Layout, RestartPolicy, Session, SessionKind, Store, TidyReport};
+pub use session::{
+    ContainerRuntime, Escalation, Folder, Layout, RestartPolicy, Session, SessionKind, Store,
+    TidyReport,
+};
 
 /// Directory holding the schemas compiled by this crate's build script.
 ///
