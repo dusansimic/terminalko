@@ -32,10 +32,11 @@ immediately, with no restart and no respawn.
 ## Edge cases
 
 * **Transparency** multiplies into the background alpha only. Real see-through
-  windows additionally need the window's own background to be non-opaque, which
-  is CSS work deferred to M5; until then values above 0 dim the terminal
-  background against the window rather than the desktop. The setting is wired
-  and clamped (0.0–0.95) so behaviour does not change later, only appearance.
+  windows additionally need the window's own background to be non-opaque, which is
+  CSS work that has not been done — and the setting was never asked for. Issue
+  [#4](https://git.d4s4.xyz/dusan/terminalko/issues/4) decides whether to finish it
+  or remove it. Until then values above 0 dim the terminal background against the
+  window rather than the desktop.
 * A palette must define exactly sixteen colours. This is enforced by the type
   (`[&str; 16]`), so a malformed palette cannot compile.
 * An unknown palette id in GSettings falls back to the built-in default rather

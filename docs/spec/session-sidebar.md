@@ -131,7 +131,8 @@ put in a folder.
   selection, which is what makes right-clicking a different row do the obvious
   thing.
 * `Ctrl+9` with three sessions does nothing rather than complaining.
-* **Drag-and-drop reordering is not implemented.** `AdwSidebar` exposes drop
+* **Drag-and-drop reordering is not implemented** — issue
+  [#1](https://git.d4s4.xyz/dusan/terminalko/issues/1). `AdwSidebar` exposes drop
   signals but no per-row drag source, so dragging rows would mean replacing it
   with a hand-built `GtkListView`. Reordering is by menu for now; this is the
   one part of the sidebar plan not yet met.
