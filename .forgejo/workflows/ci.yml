@@ -1,0 +1,33 @@
+# Forgejo Actions. The same file works on GitHub Actions under .github/workflows/.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:44
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            cargo rust rustfmt clippy \
+            gtk4-devel libadwaita-devel vte291-gtk4-devel glib2-devel \
+            blueprint-compiler meson ninja-build \
+            desktop-file-utils libappstream-glib \
+            git
+
+      - uses: actions/checkout@v4
+
+      - name: Checks
+        run: ./build-aux/ci.sh
+
+      - name: Meson build and install
+        run: |
+          meson setup build --prefix=/usr
+          meson compile -C build
+          meson test -C build --print-errorlogs
+          meson install -C build

@@ -1,0 +1,50 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $TkWindow: Adw.ApplicationWindow {
+  title: _("Terminalko");
+  width-request: 360;
+  height-request: 294;
+
+  content: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      title-widget: Adw.WindowTitle window_title {
+        title: _("Terminalko");
+      };
+
+      [end]
+      MenuButton {
+        primary: true;
+        icon-name: "open-menu-symbolic";
+        tooltip-text: _("Main Menu");
+        menu-model: primary_menu;
+      }
+    }
+
+    content: ScrolledWindow {
+      hscrollbar-policy: never;
+
+      child: $TkTerminal terminal {
+        hexpand: true;
+        vexpand: true;
+      };
+    };
+  };
+}
+
+menu primary_menu {
+  section {
+    item {
+      label: _("_New Window");
+      action: "app.new-window";
+    }
+  }
+
+  section {
+    item {
+      label: _("_About Terminalko");
+      action: "app.about";
+    }
+  }
+}

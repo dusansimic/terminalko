@@ -1,0 +1,33 @@
+Terminalko incorporates work from other projects. Each entry below names the
+upstream project, its licence, and exactly what was taken.
+
+Solarized — MIT — https://github.com/altercation/solarized
+    What was adapted: the sixteen palette colour values and the base03/base0
+    and base3/base00 background/foreground pairings, from the published
+    specification.
+    Where it lives:   crates/terminalko/src/palette.rs (SOLARIZED)
+
+Nord — MIT — https://github.com/nordtheme/nord
+    What was adapted: the nord0–nord15 colour values and their conventional
+    mapping onto the sixteen ANSI slots, from the published specification. The
+    light ("day") pairing is Terminalko's own; upstream defines no light
+    variant.
+    Where it lives:   crates/terminalko/src/palette.rs (NORD)
+
+The Tango palette (crates/terminalko/src/palette.rs, TANGO) comes from the
+Tango Desktop Project's icon-theme colour specification, published for
+unrestricted use.
+
+Rules for adding an entry (see CONTRIBUTING.md):
+
+  * Only permissively licensed sources may be adapted (MIT, BSD, Apache-2.0,
+    ISC). GPL/LGPL-licensed *code* may not be copied or translated into this
+    codebase.
+  * Add the entry in the same commit as the code it covers.
+  * Keep upstream copyright lines in the file that contains the adapted code.
+
+Entry format:
+
+  <Project> — <licence> — <URL>
+      What was adapted: <specific description>
+      Where it lives:   <path(s) in this repository>

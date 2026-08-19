@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BSD-2-Clause</project_license>
+
+  <name>Terminalko</name>
+  <summary>Work in terminal sessions you can organise</summary>
+
+  <description>
+    <p>
+      Terminalko is a terminal emulator built around sessions rather than tabs.
+      Sessions live in a vertical sidebar, can be grouped into folders, carry a
+      colour of their own, and can be configured once and started automatically.
+    </p>
+    <p>
+      Sessions marked persistent keep running when their window closes, so
+      reopening Terminalko reattaches to the work already in progress.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+
+  <url type="homepage">https://git.d4s4.xyz/dusan/terminalko</url>
+  <url type="bugtracker">https://git.d4s4.xyz/dusan/terminalko/issues</url>
+  <url type="vcs-browser">https://git.d4s4.xyz/dusan/terminalko</url>
+
+  <categories>
+    <category>System</category>
+    <category>TerminalEmulator</category>
+  </categories>
+
+  <keywords>
+    <keyword>shell</keyword>
+    <keyword>command line</keyword>
+    <keyword>session</keyword>
+  </keywords>
+
+  <provides>
+    <binary>terminalko</binary>
+  </provides>
+
+  <content_rating type="oars-1.1"/>
+
+  <developer id="me.dusansimic">
+    <name>Dušan Simić</name>
+  </developer>
+
+  <releases>
+    <release version="0.1.0" date="2026-08-18">
+      <description>
+        <p>First development milestone: a single terminal in a GTK4 window.</p>
+      </description>
+    </release>
+  </releases>
+</component>

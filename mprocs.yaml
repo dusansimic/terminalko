@@ -1,0 +1,13 @@
+procs:
+  app:
+    shell: cargo run -p terminalko
+    autorestart: false
+  clippy:
+    shell: cargo clippy --workspace --all-targets -- -D warnings
+    autostart: false
+  fmt:
+    shell: cargo fmt --all
+    autostart: false
+  test:
+    shell: cargo test --workspace
+    autostart: false

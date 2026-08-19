@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+
+  <enum id="me.dusansimic.terminalko.Theme">
+    <value nick="auto" value="0"/>
+    <value nick="day" value="1"/>
+    <value nick="night" value="2"/>
+  </enum>
+
+  <enum id="me.dusansimic.terminalko.CursorShape">
+    <value nick="block" value="0"/>
+    <value nick="ibeam" value="1"/>
+    <value nick="underline" value="2"/>
+  </enum>
+
+  <enum id="me.dusansimic.terminalko.CursorBlink">
+    <value nick="system" value="0"/>
+    <value nick="on" value="1"/>
+    <value nick="off" value="2"/>
+  </enum>
+
+  <schema id="me.dusansimic.terminalko" path="/me/dusansimic/terminalko/">
+
+    <key name="use-system-font" type="b">
+      <default>true</default>
+      <summary>Use the system monospace font</summary>
+      <description>
+        When set, the desktop monospace font is used and the font key is ignored.
+      </description>
+    </key>
+
+    <key name="font" type="s">
+      <default>''</default>
+      <summary>Terminal font</summary>
+      <description>
+        A Pango font description, for example "Monospace 11". Empty means the
+        system monospace font.
+      </description>
+    </key>
+
+    <key name="font-scale" type="d">
+      <range min="0.5" max="4.0"/>
+      <default>1.0</default>
+      <summary>Font scale factor</summary>
+      <description>Zoom level applied on top of the configured font size.</description>
+    </key>
+
+    <key name="scrollback-lines" type="i">
+      <default>10000</default>
+      <summary>Scrollback size in lines</summary>
+      <description>Number of scrollback lines to keep. -1 means unlimited.</description>
+    </key>
+
+    <key name="audible-bell" type="b">
+      <default>true</default>
+      <summary>Ring the terminal bell</summary>
+      <description>Whether the bell character produces a sound.</description>
+    </key>
+
+    <key name="visual-bell" type="b">
+      <default>false</default>
+      <summary>Flash on bell</summary>
+      <description>Whether the bell character flashes the terminal.</description>
+    </key>
+
+    <key name="theme" enum="me.dusansimic.terminalko.Theme">
+      <default>'auto'</default>
+      <summary>Colour scheme preference</summary>
+      <description>Whether to follow the desktop light/dark setting, or force one.</description>
+    </key>
+
+    <key name="palette" type="s">
+      <default>'terminalko'</default>
+      <summary>Colour palette name</summary>
+      <description>Identifier of the palette used for the sixteen ANSI colours.</description>
+    </key>
+
+    <key name="transparency" type="d">
+      <range min="0.0" max="0.95"/>
+      <default>0.0</default>
+      <summary>Background transparency</summary>
+      <description>0.0 is opaque.</description>
+    </key>
+
+    <key name="cursor-shape" enum="me.dusansimic.terminalko.CursorShape">
+      <default>'block'</default>
+      <summary>Cursor shape</summary>
+      <description>Shape of the terminal cursor.</description>
+    </key>
+
+    <key name="cursor-blink" enum="me.dusansimic.terminalko.CursorBlink">
+      <default>'system'</default>
+      <summary>Cursor blinking</summary>
+      <description>Whether the cursor blinks, or follows the desktop setting.</description>
+    </key>
+
+    <key name="paste-guard" type="b">
+      <default>true</default>
+      <summary>Confirm risky pastes</summary>
+      <description>
+        Whether to ask for confirmation before pasting text spanning multiple
+        lines.
+      </description>
+    </key>
+
+    <key name="sidebar-visible" type="b">
+      <default>true</default>
+      <summary>Show the session sidebar</summary>
+      <description>Whether the vertical session list is shown.</description>
+    </key>
+
+    <key name="sidebar-width" type="i">
+      <range min="160" max="600"/>
+      <default>240</default>
+      <summary>Session sidebar width in pixels</summary>
+      <description>Width of the vertical session list.</description>
+    </key>
+
+    <key name="window-width" type="i">
+      <default>900</default>
+      <summary>Window width</summary>
+      <description>Width of the last closed window.</description>
+    </key>
+
+    <key name="window-height" type="i">
+      <default>600</default>
+      <summary>Window height</summary>
+      <description>Height of the last closed window.</description>
+    </key>
+
+    <key name="window-maximised" type="b">
+      <default>false</default>
+      <summary>Window is maximised</summary>
+      <description>Whether the last closed window was maximised.</description>
+    </key>
+
+    <key name="agent-idle-timeout" type="u">
+      <default>300</default>
+      <summary>Session agent idle timeout in seconds</summary>
+      <description>
+        How long the session agent keeps running once it has no clients and no
+        live sessions.
+      </description>
+    </key>
+
+    <key name="folders" type="as">
+      <default>[]</default>
+      <summary>Ordered session folder identifiers</summary>
+      <description>
+        UUIDs of session folders, in display order. Each has settings at
+        /me/dusansimic/terminalko/folders/UUID/.
+      </description>
+    </key>
+
+    <key name="scratch-sessions" type="as">
+      <default>[]</default>
+      <summary>Ordered unfiled session identifiers</summary>
+      <description>UUIDs of sessions that belong to no folder, in display order.</description>
+    </key>
+
+    <key name="last-selected" type="s">
+      <default>''</default>
+      <summary>Last selected session</summary>
+      <description>UUID of the session selected when the window last closed.</description>
+    </key>
+
+  </schema>
+</schemalist>

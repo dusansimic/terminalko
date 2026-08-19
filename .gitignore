@@ -1,0 +1,6 @@
+/target/
+/build/
+/cargo-target/
+Cargo.lock.orig
+*.gresource
+.flatpak-builder/
