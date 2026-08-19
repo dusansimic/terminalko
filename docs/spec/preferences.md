@@ -18,8 +18,13 @@ visible while the dialog is still open.
 
 Per-session settings are a different dialog, reached from the session's own
 context menu. Anything here is the default that sessions without an override
-follow: a session may set its own **font** and **palette**, and an empty value
-there means "follow these preferences".
+follow: a session may set its own **font**, **palette** and **scrollback**, and an
+empty value there means "follow these preferences".
+
+A session's scrollback is stored as one number, with `-2` meaning "follow the
+preferences" and `-1` meaning unlimited, rather than a separate switch — VTE
+already treats `-1` as unlimited, and a second key could disagree with the first.
+The dialog shows it as a switch and a line count, where zero keeps everything.
 
 ## Edge cases
 

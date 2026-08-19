@@ -4,7 +4,7 @@
 //! the PTY and this widget attaches to a foreign fd instead; the settings
 //! handling below is unaffected by that change.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::os::fd::OwnedFd;
 
@@ -41,6 +41,7 @@ mod imp {
         /// Font and palette for this session alone, when it has its own.
         pub font_override: RefCell<Option<String>>,
         pub palette_override: RefCell<Option<String>>,
+        pub scrollback_override: Cell<Option<i64>>,
         /// Which kind of link each VTE match tag corresponds to.
         pub match_kinds: RefCell<HashMap<i32, MatchKind>>,
         /// Built on first use, then reused with a fresh model each time.
@@ -132,10 +133,16 @@ impl TkTerminal {
 
     /// Sets the session's own font and palette, either of which may be absent,
     /// in which case the application preference applies.
-    pub fn set_overrides(&self, font: Option<&str>, palette: Option<&str>) {
+    pub fn set_overrides(
+        &self,
+        font: Option<&str>,
+        palette: Option<&str>,
+        scrollback: Option<i64>,
+    ) {
         let imp = self.imp();
         *imp.font_override.borrow_mut() = font.map(ToOwned::to_owned);
         *imp.palette_override.borrow_mut() = palette.map(ToOwned::to_owned);
+        imp.scrollback_override.set(scrollback);
         self.apply_settings();
     }
 
@@ -152,7 +159,12 @@ impl TkTerminal {
         self.set_font_desc(Some(&font));
         self.set_font_scale(settings.font_scale());
 
-        self.set_scrollback_lines(settings.scrollback_lines() as _);
+        let scrollback = self
+            .imp()
+            .scrollback_override
+            .get()
+            .unwrap_or_else(|| settings.scrollback_lines());
+        self.set_scrollback_lines(scrollback as _);
         self.set_audible_bell(settings.audible_bell());
 
         self.set_cursor_shape(match settings.cursor_shape() {

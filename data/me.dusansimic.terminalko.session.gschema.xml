@@ -127,6 +127,15 @@
       </description>
     </key>
 
+    <key name="scrollback-override" type="i">
+      <default>-2</default>
+      <summary>Scrollback for this session alone</summary>
+      <description>
+        Lines to keep. -2 means follow the application preference, -1 means
+        unlimited, and anything else is a number of lines.
+      </description>
+    </key>
+
     <key name="ssh-host" type="s">
       <default>''</default>
       <summary>SSH host</summary>

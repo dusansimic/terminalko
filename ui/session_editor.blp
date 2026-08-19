@@ -57,6 +57,22 @@ template $TkSessionEditor: Adw.PreferencesDialog {
       Adw.ComboRow palette_override_row {
         title: _("Palette");
       }
+
+      Adw.SwitchRow scrollback_override_row {
+        title: _("Own Scrollback");
+      }
+
+      Adw.SpinRow scrollback_lines_row {
+        title: _("Lines To Keep");
+        subtitle: _("Zero keeps everything");
+        sensitive: false;
+
+        adjustment: Adjustment {
+          lower: 0;
+          upper: 1000000;
+          step-increment: 1000;
+        };
+      }
     }
 
     Adw.PreferencesGroup ssh_group {

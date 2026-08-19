@@ -11,6 +11,8 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use terminalko_config::{ContainerRuntime, Escalation, RestartPolicy, Session, SessionKind};
 
+use terminalko_agent::shell_quote;
+
 use crate::accent;
 
 /// Colour choices, in the order the dialog offers them. The first is "no
@@ -47,6 +49,10 @@ mod imp {
         pub font_override_row: TemplateChild<adw::EntryRow>,
         #[template_child]
         pub palette_override_row: TemplateChild<adw::ComboRow>,
+        #[template_child]
+        pub scrollback_override_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
+        pub scrollback_lines_row: TemplateChild<adw::SpinRow>,
 
         #[template_child]
         pub ssh_group: TemplateChild<adw::PreferencesGroup>,
@@ -174,7 +180,10 @@ impl TkSessionEditor {
                 session.palette_override().as_deref(),
             ));
 
-        imp.command_row.set_text(&session.command().join(" "));
+        // Shown quoted, so an argument containing a space comes back as one.
+        imp.command_row.set_text(&shell_quote::quote_all(
+            session.command().iter().map(String::as_str),
+        ));
         imp.cwd_row.set_text(&session.cwd().unwrap_or_default());
         imp.login_shell_row.set_active(session.login_shell());
 
@@ -295,10 +304,23 @@ impl TkSessionEditor {
             self,
             move |row| {
                 let text = row.text();
-                editor.with_session(|session| {
-                    let parts: Vec<&str> = text.split_whitespace().collect();
-                    session.set_command(&parts);
-                });
+
+                match shell_quote::split(&text) {
+                    Ok(parts) => {
+                        row.remove_css_class("error");
+                        row.set_tooltip_text(None);
+
+                        let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+                        editor.with_session(|session| session.set_command(&parts));
+                    }
+                    Err(error) => {
+                        // Half-typed quotes are normal while typing, so this
+                        // marks the row and keeps the last good value rather than
+                        // interrupting.
+                        row.add_css_class("error");
+                        row.set_tooltip_text(Some(&error.to_string()));
+                    }
+                }
             }
         ));
 
@@ -341,6 +363,34 @@ impl TkSessionEditor {
                     editor.with_session(|session| session.set_palette_override(chosen));
                 }
             ));
+
+        imp.scrollback_override_row
+            .connect_active_notify(glib::clone!(
+                #[weak(rename_to = editor)]
+                self,
+                move |row| {
+                    let own = row.is_active();
+                    let lines = scrollback_from(&editor.imp().scrollback_lines_row);
+
+                    editor.imp().scrollback_lines_row.set_sensitive(own);
+                    editor.with_session(|session| {
+                        session.set_scrollback_override(own.then_some(lines));
+                    });
+                }
+            ));
+
+        imp.scrollback_lines_row.connect_value_notify(glib::clone!(
+            #[weak(rename_to = editor)]
+            self,
+            move |row| {
+                if !editor.imp().scrollback_override_row.is_active() {
+                    return;
+                }
+
+                let lines = scrollback_from(row);
+                editor.with_session(|session| session.set_scrollback_override(Some(lines)));
+            }
+        ));
 
         imp.ssh_host_row.connect_changed(glib::clone!(
             #[weak(rename_to = editor)]
@@ -478,6 +528,22 @@ fn pretty(name: &str) -> String {
     }
 }
 
+/// The spinner shows zero for "keep everything", which VTE spells -1.
+fn scrollback_from(row: &adw::SpinRow) -> i64 {
+    let value = row.value();
+
+    if value <= 0.0 {
+        -1
+    } else {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the adjustment is bounded to 0..=1000000"
+        )]
+        let lines = value as i64;
+        lines
+    }
+}
+
 /// Position of a palette override in the picker, where zero means "default".
 fn palette_override_position(id: Option<&str>) -> u32 {
     let Some(id) = id else {
@@ -612,6 +678,19 @@ mod tests {
         assert_eq!(runtime_at(99), ContainerRuntime::Podman);
         assert_eq!(escalation_at(99), Escalation::Sudo);
         assert_eq!(restart_at(99), RestartPolicy::Never);
+    }
+
+    #[test]
+    fn zero_lines_means_unlimited() {
+        // The mapping, without a widget: zero and anything below it are VTE's -1.
+        assert_eq!(unlimited_or(0.0), -1);
+        assert_eq!(unlimited_or(-5.0), -1);
+        assert_eq!(unlimited_or(4_000.0), 4_000);
+    }
+
+    /// The same rule as [`scrollback_from`], without needing a widget to test it.
+    fn unlimited_or(value: f64) -> i64 {
+        if value <= 0.0 { -1 } else { value as i64 }
     }
 
     #[test]

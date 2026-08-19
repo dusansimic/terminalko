@@ -126,6 +126,15 @@ impl Server {
         Ok(service)
     }
 
+    /// How long the agent waits before exiting with nothing to do.
+    ///
+    /// Changing it in preferences applies to the agent that is already running;
+    /// otherwise the setting would only take effect the next time one started,
+    /// which could be days later.
+    pub fn set_idle_timeout(&self, timeout: Duration) {
+        self.inner.borrow_mut().idle_timeout = timeout;
+    }
+
     /// Runs until the agent decides it has nothing left to do.
     pub fn run(&self) {
         let main_loop = glib::MainLoop::new(None, false);

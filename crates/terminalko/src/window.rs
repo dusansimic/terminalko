@@ -567,16 +567,11 @@ impl TkWindow {
 
         // Start is harmless when the session is already running — the agent says
         // so and the attach that follows succeeds anyway.
-        let (columns, rows) = page.terminal_size();
         self.request(&Request::Start {
             id: id.to_owned(),
             spec: None,
         });
-        self.request(&Request::Attach {
-            id: id.to_owned(),
-            columns,
-            rows,
-        });
+        self.attach_session(id);
 
         self.rebuild_sidebar();
         page.focus_terminal();
@@ -719,6 +714,22 @@ impl TkWindow {
         ));
     }
 
+    /// Asks the agent for a session's pty, at whatever size its page is now.
+    fn attach_session(&self, id: &str) {
+        let (columns, rows) = self
+            .imp()
+            .pages
+            .borrow()
+            .get(id)
+            .map_or((80, 24), TkPage::terminal_size);
+
+        self.request(&Request::Attach {
+            id: id.to_owned(),
+            columns,
+            rows,
+        });
+    }
+
     /// Closes a session's page. The session itself keeps running when it is
     /// persistent, and is stopped when it is not.
     fn close_session(&self, id: &str) {
@@ -826,13 +837,32 @@ impl TkWindow {
             }
 
             Event::StateChanged { id, state } => {
-                let mut running = self.imp().running.borrow_mut();
-                if matches!(state, State::Running { .. }) {
-                    running.insert(id);
-                } else {
-                    running.remove(&id);
+                let is_running = matches!(state, State::Running { .. });
+
+                {
+                    let mut running = self.imp().running.borrow_mut();
+                    if is_running {
+                        running.insert(id.clone());
+                    } else {
+                        running.remove(&id);
+                    }
                 }
-                drop(running);
+
+                // A session the agent restarted comes back here: the page is still
+                // open and showing a spent terminal, so it asks for the new pty.
+                // Only a page that is waiting does this, or the attach that
+                // follows opening a session would be sent twice.
+                let waiting = self
+                    .imp()
+                    .pages
+                    .borrow()
+                    .get(&id)
+                    .is_some_and(|page| page.is_awaiting_restart());
+
+                if is_running && waiting {
+                    self.attach_session(&id);
+                }
+
                 self.rebuild_sidebar();
             }
 
@@ -851,6 +881,7 @@ impl TkWindow {
                         // and a window that vanished and reappeared would be
                         // worse than one that says what happened. The spent pty
                         // stays attached until the restarted session replaces it.
+                        page.expect_restart();
                         page.show_notice(&format!("exited with {code} · restarting"));
                     } else {
                         let tab_page = self.imp().tab_view.page(&page);
@@ -1320,23 +1351,11 @@ impl TkWindow {
     /// same as asking for it every time.
     fn start_container_then_session(&self, id: &str) {
         self.request(&Request::StartContainer { id: id.to_owned() });
-
-        let (columns, rows) = self
-            .imp()
-            .pages
-            .borrow()
-            .get(id)
-            .map_or((80, 24), TkPage::terminal_size);
-
         self.request(&Request::Start {
             id: id.to_owned(),
             spec: None,
         });
-        self.request(&Request::Attach {
-            id: id.to_owned(),
-            columns,
-            rows,
-        });
+        self.attach_session(id);
     }
 
     fn create_ssh_session(&self, host: &str) {

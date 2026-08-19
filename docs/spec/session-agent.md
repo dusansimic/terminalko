@@ -78,6 +78,19 @@ survive logout — the user's session scope is torn down. This is the cost of
 on-demand startup and is documented rather than hidden; `loginctl enable-linger`
 is the opt-in.
 
+## Restarting
+
+When a session ends and its restart policy says to bring it back, the window keeps
+the page: a window that vanished and reappeared would be worse than one that says
+what happened. The page shows `exited with N · restarting`, keeps the spent pty
+(VTE cannot be asked to let go of one — see above), and **remembers that it is
+waiting**. The agent's `StateChanged` for the restarted session is what makes it
+ask for the new pty, which then replaces the old one.
+
+Only a page that is waiting does this. Otherwise opening a session — which sends
+`Start` and then `Attach` — would attach twice, because `StateChanged` arrives
+before `Attached`.
+
 ## The replay buffer is not scrollback
 
 While detached, output goes into a fixed ring (2 MiB per session by default).
@@ -191,6 +204,11 @@ cargo run -p terminalko-agent -- --idle-timeout 60
 
 `--idle-timeout` overrides the `agent-idle-timeout` setting, which is what the
 tests use to avoid waiting five minutes.
+
+Without that option the agent **follows** the setting while it runs: changing it in
+preferences applies to the agent already running, rather than the next one to
+start, which could be days later. With the option, the command line wins — a test
+that asked for a short timeout must not have it changed under it.
 
 Two variables help while developing:
 

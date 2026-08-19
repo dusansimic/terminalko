@@ -3,7 +3,7 @@
 //! Search state belongs to the session rather than the window, so switching
 //! sessions does not disturb what you were looking for.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::os::fd::OwnedFd;
 
 use adw::prelude::*;
@@ -32,6 +32,10 @@ mod imp {
         #[template_child]
         pub search_entry: TemplateChild<gtk::SearchEntry>,
         pub session_id: RefCell<String>,
+        /// Set when the session behind this page exited and the agent said it
+        /// would bring it back, so the page knows to take the new pty when it
+        /// appears.
+        pub awaiting_restart: Cell<bool>,
         /// CSS class currently applied, so it can be removed when the accent
         /// changes.
         pub accent_class: RefCell<Option<String>>,
@@ -143,7 +147,19 @@ impl TkPage {
     ///
     /// If VTE refuses the descriptor.
     pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
+        self.imp().awaiting_restart.set(false);
         self.terminal().attach_pty(descriptor, replay)
+    }
+
+    /// Notes that the session is being restarted, so the page should take the new
+    /// pty rather than sit there showing a dead one.
+    pub fn expect_restart(&self) {
+        self.imp().awaiting_restart.set(true);
+    }
+
+    #[must_use]
+    pub fn is_awaiting_restart(&self) -> bool {
+        self.imp().awaiting_restart.get()
     }
 
     /// Terminal size to ask the agent for, falling back to a sane default before
@@ -166,6 +182,7 @@ impl TkPage {
         self.terminal().set_overrides(
             session.font_override().as_deref(),
             session.palette_override().as_deref(),
+            session.scrollback_override(),
         );
     }
 

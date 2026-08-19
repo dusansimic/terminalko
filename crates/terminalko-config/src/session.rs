@@ -388,6 +388,28 @@ impl Session {
         );
     }
 
+    /// Scrollback for this session alone: `None` follows the application
+    /// preference, `Some(-1)` is unlimited, otherwise a number of lines.
+    ///
+    /// The stored sentinel is -2 rather than a separate switch, because VTE
+    /// already treats -1 as unlimited and adding a second key would let the two
+    /// disagree.
+    #[must_use]
+    pub fn scrollback_override(&self) -> Option<i64> {
+        let lines = self.settings.int("scrollback-override");
+        (lines >= -1).then(|| i64::from(lines))
+    }
+
+    pub fn set_scrollback_override(&self, lines: Option<i64>) {
+        let stored = lines.map_or(-2, |lines| i32::try_from(lines).unwrap_or(i32::MAX).max(-1));
+
+        write(
+            &self.settings,
+            "scrollback-override",
+            self.settings.set_int("scrollback-override", stored),
+        );
+    }
+
     #[must_use]
     pub fn ssh_host(&self) -> String {
         self.settings.string("ssh-host").to_string()
@@ -1382,6 +1404,47 @@ pub(crate) mod tests {
             session.set_palette_override(None);
             assert!(store.session(session.id()).font_override().is_none());
             assert!(store.session(session.id()).palette_override().is_none());
+        });
+    }
+
+    #[test]
+    fn a_scrollback_override_is_absent_until_it_is_set() {
+        with_store(|store| {
+            let session = store.create_session(None, "scrolling");
+            assert!(
+                session.scrollback_override().is_none(),
+                "by default a session follows the preferences"
+            );
+
+            session.set_scrollback_override(Some(5_000));
+            assert_eq!(
+                store.session(session.id()).scrollback_override(),
+                Some(5_000)
+            );
+
+            session.set_scrollback_override(Some(-1));
+            assert_eq!(
+                store.session(session.id()).scrollback_override(),
+                Some(-1),
+                "unlimited is a value, not an absence"
+            );
+
+            session.set_scrollback_override(None);
+            assert!(store.session(session.id()).scrollback_override().is_none());
+        });
+    }
+
+    #[test]
+    fn a_nonsensical_scrollback_override_is_brought_into_range() {
+        with_store(|store| {
+            let session = store.create_session(None, "scrolling");
+            session.set_scrollback_override(Some(-99));
+
+            assert_eq!(
+                store.session(session.id()).scrollback_override(),
+                Some(-1),
+                "anything below unlimited is unlimited"
+            );
         });
     }
 

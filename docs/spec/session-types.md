@@ -62,6 +62,19 @@ Notes that are easy to get wrong:
   `systemd-run --user --pty`, which needs no polkit prompt. sudo remains the
   default because it prompts in the terminal, which is more predictable.
 
+## The command
+
+A session's command is stored as a list and shown as one line, quoted. The line is
+split the way a shell would split it — single quotes, double quotes and backslash
+escapes — so `git commit -m "two words"` means three arguments and not four.
+
+Nothing is expanded: no variables, no globs, no command substitution. The command
+is executed directly rather than through a shell, so `echo $HOME` passes `$HOME`
+through literally. Anyone wanting a shell can ask for one: `sh -c "..."`.
+
+While a quote is still open the editor marks the row and keeps the last value that
+parsed, because half-typed quotes are the normal state of typing.
+
 ## Preflight
 
 Before a pty is allocated:
