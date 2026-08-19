@@ -16,6 +16,8 @@ offers Open, Close, Rename…, Set Colour, Move Up, Move Down and Delete….
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
 | `F9` | show or hide the sidebar |
+| `Ctrl+Shift+P` | find a session by name |
+| `Ctrl+Shift+O` | show every open session at once |
 
 The window remembers which session was selected and reopens it next time.
 
@@ -31,6 +33,29 @@ The window remembers which session was selected and reopens it next time.
   sidebar is the only tab UI.
 * Accents are named, never hex, and resolve through generated CSS so the same
   name can render differently in light and dark themes.
+
+## The bell
+
+A session that rings while you are looking elsewhere is marked: a bell beside its
+row, and needs-attention on its page. Looking at it clears the mark.
+
+A session that is both selected **and** in a focused window is not marked — you
+were already there, and a mark you have to dismiss for something you just saw is
+noise. Marking happens only when `visual-bell` is set; the sound is VTE's own.
+
+## Finding a session
+
+`Ctrl+Shift+P` reveals a search entry above the sidebar and filters rows by name,
+case-insensitively. `Escape` clears the filter and returns focus to the terminal.
+The filter is `AdwSidebar`'s own, so it hides rows without disturbing the model
+or the selection.
+
+## Seeing everything at once
+
+`Ctrl+Shift+O`, or the button in the header bar, opens `AdwTabOverview`: a grid
+of the sessions that are open in this window, with live thumbnails. New-tab is
+switched off there, because sessions are created in the sidebar where they can be
+put in a folder.
 
 ## Edge cases
 

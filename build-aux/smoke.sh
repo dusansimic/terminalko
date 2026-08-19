@@ -144,6 +144,15 @@ activate session-edit
 close_dialog
 echo "ok: session-edit"
 
+activate session-find
+echo "ok: session-find"
+
+# Opening the overview and closing it again: a broken template would fail here.
+activate session-overview
+sleep 0.3
+activate session-overview
+echo "ok: session-overview"
+
 # Preferences is an application action rather than a window one.
 gdbus call --session --dest "$bus" --object-path /me/dusansimic/terminalko/Devel \
   --method org.gtk.Actions.Activate "preferences" "[]" "{}" >/dev/null

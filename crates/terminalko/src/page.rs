@@ -65,6 +65,8 @@ mod imp {
                         .build(),
                     // The shell reported a new title.
                     Signal::builder("title-changed").build(),
+                    // The terminal rang.
+                    Signal::builder("bell").build(),
                 ]
             })
         }
@@ -241,6 +243,12 @@ impl TkPage {
                 }
             ),
         );
+
+        terminal.connect_bell(glib::clone!(
+            #[weak(rename_to = page)]
+            self,
+            move |_| page.emit_by_name::<()>("bell", &[])
+        ));
 
         terminal.connect_child_exited(glib::clone!(
             #[weak(rename_to = page)]

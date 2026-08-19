@@ -38,8 +38,10 @@ about. Misconfigured sessions fail with a reason instead of a dead terminal.
 Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
 needs, and application preferences live behind `Ctrl+,`.
 
-**M5 in progress.** Still to come: per-session font and palette overrides, a
-session search, marking sessions that rang the bell, and notifications.
+**M5 in progress.** Sessions that ring while you are elsewhere are marked,
+`Ctrl+Shift+P` finds a session by name, and `Ctrl+Shift+O` shows every open
+session at once. Still to come: per-session font and palette overrides, desktop
+notifications, and import/export of the session tree.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the
@@ -56,6 +58,7 @@ session agent, session types, preferences.
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
 | `F9` | show or hide the sidebar |
+| `Ctrl+Shift+P` / `O` | find a session, show all sessions |
 | `Ctrl`-click | open the link under the pointer |
 
 ## Build dependencies (Fedora 44)

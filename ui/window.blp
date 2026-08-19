@@ -31,6 +31,16 @@ template $TkWindow: Adw.ApplicationWindow {
         }
       }
 
+      [top]
+      SearchBar session_search_bar {
+        show-close-button: true;
+
+        child: SearchEntry session_search_entry {
+          placeholder-text: _("Find a session");
+          hexpand: true;
+        };
+      }
+
       content: Adw.Sidebar sidebar {
         placeholder: Adw.StatusPage {
           icon-name: "utilities-terminal-symbolic";
@@ -40,29 +50,41 @@ template $TkWindow: Adw.ApplicationWindow {
       };
     };
 
-    content: Adw.ToolbarView {
-      [top]
-      Adw.HeaderBar {
-        [start]
-        ToggleButton sidebar_button {
-          icon-name: "sidebar-show-symbolic";
-          tooltip-text: _("Toggle Sidebar");
-          active: bind split_view.show-sidebar bidirectional;
+    content: Adw.TabOverview overview {
+      view: tab_view;
+      enable-new-tab: false;
+
+      child: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          [start]
+          ToggleButton sidebar_button {
+            icon-name: "sidebar-show-symbolic";
+            tooltip-text: _("Toggle Sidebar");
+            active: bind split_view.show-sidebar bidirectional;
+          }
+
+          title-widget: Adw.WindowTitle window_title {
+            title: _("Terminalko");
+          };
+
+          [end]
+          Adw.TabButton {
+            view: tab_view;
+            tooltip-text: _("Show All Sessions");
+            action-name: "win.session-overview";
+          }
+
+          [end]
+          Button {
+            icon-name: "edit-find-symbolic";
+            tooltip-text: _("Find in Output");
+            action-name: "win.search";
+          }
         }
 
-        title-widget: Adw.WindowTitle window_title {
-          title: _("Terminalko");
-        };
-
-        [end]
-        Button {
-          icon-name: "edit-find-symbolic";
-          tooltip-text: _("Find in Output");
-          action-name: "win.search";
-        }
-      }
-
-      content: Adw.TabView tab_view {};
+        content: Adw.TabView tab_view {};
+      };
     };
   };
 
@@ -92,8 +114,13 @@ menu new_menu {
 menu primary_menu {
   section {
     item {
-      label: _("_Find…");
+      label: _("_Find in Output…");
       action: "win.search";
+    }
+
+    item {
+      label: _("Find a _Session…");
+      action: "win.session-find";
     }
   }
 

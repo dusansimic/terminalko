@@ -161,6 +161,28 @@ thread_local! {
     static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
 
+/// The suffix shown at the end of a sidebar row: a bell when the session rang
+/// while you were elsewhere, and a dot for whether it is running.
+#[must_use]
+pub fn row_suffix(accent: Option<&str>, running: bool, rang: bool) -> gtk::Widget {
+    if !rang {
+        return state_dot(accent, running);
+    }
+
+    let box_ = gtk::Box::builder()
+        .spacing(6)
+        .valign(gtk::Align::Center)
+        .build();
+
+    let bell = gtk::Image::from_icon_name("bell-outline-symbolic");
+    bell.add_css_class("accent");
+    bell.set_tooltip_text(Some("This session rang"));
+    box_.append(&bell);
+    box_.append(&state_dot(accent, running));
+
+    box_.upcast()
+}
+
 /// A small round widget showing whether a session is running, tinted with its
 /// accent.
 #[must_use]

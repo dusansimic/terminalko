@@ -36,9 +36,15 @@ mod imp {
         #[template_child]
         pub tab_view: TemplateChild<adw::TabView>,
         #[template_child]
+        pub overview: TemplateChild<adw::TabOverview>,
+        #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
         pub new_button: TemplateChild<gtk::MenuButton>,
+        #[template_child]
+        pub session_search_bar: TemplateChild<gtk::SearchBar>,
+        #[template_child]
+        pub session_search_entry: TemplateChild<gtk::SearchEntry>,
 
         pub settings: terminalko_config::Settings,
         pub store: Store,
@@ -55,6 +61,8 @@ mod imp {
         pub hosts: RefCell<Vec<String>>,
         /// Containers the installed runtimes know about: runtime, name, running.
         pub containers: RefCell<Vec<(String, String, bool)>>,
+        /// Sessions that rang while the user was looking elsewhere.
+        pub rang: RefCell<HashSet<String>>,
         /// Session id for each sidebar row, in display order.
         pub order: RefCell<Vec<String>>,
         /// The session a context menu was opened on.
@@ -222,6 +230,60 @@ impl TkWindow {
         ));
 
         imp.sidebar.set_menu_model(Some(&session_menu()));
+
+        // Typing narrows the list; the filter reads each row's title, which is the
+        // session's name.
+        imp.session_search_entry
+            .connect_search_changed(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |entry| window.filter_sessions(entry.text().as_str())
+            ));
+
+        imp.session_search_entry.connect_stop_search(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.stop_session_search()
+        ));
+
+        imp.session_search_bar
+            .set_key_capture_widget(None::<&gtk::Widget>);
+    }
+
+    /// Shows only the sessions whose name contains `text`.
+    fn filter_sessions(&self, text: &str) {
+        let imp = self.imp();
+
+        if text.is_empty() {
+            imp.sidebar.set_filter(None::<&gtk::CustomFilter>);
+            return;
+        }
+
+        let needle = text.to_lowercase();
+        let filter = gtk::CustomFilter::new(move |item| {
+            item.downcast_ref::<adw::SidebarItem>()
+                .and_then(|item| item.title())
+                .is_some_and(|title| title.to_lowercase().contains(&needle))
+        });
+
+        imp.sidebar.set_filter(Some(&filter));
+    }
+
+    fn start_session_search(&self) {
+        let imp = self.imp();
+        imp.split_view.set_show_sidebar(true);
+        imp.session_search_bar.set_search_mode(true);
+        imp.session_search_entry.grab_focus();
+    }
+
+    fn stop_session_search(&self) {
+        let imp = self.imp();
+        imp.session_search_bar.set_search_mode(false);
+        self.filter_sessions("");
+
+        if let Some(page) = self.selected_page() {
+            page.focus_terminal();
+        }
     }
 
     /// Maps a sidebar item back to a session by finding its flat index.
@@ -318,10 +380,12 @@ impl TkWindow {
         let colour = imp.store.resolved_colour(session);
         let is_running = running.iter().any(|id| id == session.id());
 
+        let rang = imp.rang.borrow().contains(session.id());
+
         let item = adw::SidebarItem::builder()
             .title(session.name())
             .icon_name(session.kind().icon_name())
-            .suffix(&accent::state_dot(colour.as_deref(), is_running))
+            .suffix(&accent::row_suffix(colour.as_deref(), is_running, rang))
             .build();
 
         if session.kind() != SessionKind::Local {
@@ -386,6 +450,7 @@ impl TkWindow {
         imp.syncing.set(false);
 
         self.update_title();
+        self.clear_attention(&id);
         page.focus_terminal();
     }
 
@@ -432,6 +497,16 @@ impl TkWindow {
             ),
         );
 
+        page.connect_closure(
+            "bell",
+            false,
+            glib::closure_local!(
+                #[weak(rename_to = window)]
+                self,
+                move |page: TkPage| window.session_rang(&page)
+            ),
+        );
+
         let tab_page = imp.tab_view.append(&page);
         tab_page.set_title(&session.name());
         tab_page.set_icon(Some(&gio::ThemedIcon::new(session.kind().icon_name())));
@@ -454,6 +529,61 @@ impl TkWindow {
 
         self.rebuild_sidebar();
         page.focus_terminal();
+    }
+
+    /// A session rang its bell.
+    ///
+    /// Marking it is only useful when the user is not already looking at it, so a
+    /// session that is both selected and in a focused window is left alone. The
+    /// mark is drawn only when `visual-bell` is set; the sound is VTE's own
+    /// business.
+    fn session_rang(&self, page: &TkPage) {
+        if !self.imp().settings.visual_bell() {
+            return;
+        }
+
+        let id = page.session_id();
+        let watching = self.is_active()
+            && self
+                .selected_page()
+                .is_some_and(|selected| selected.session_id() == id);
+
+        if watching {
+            return;
+        }
+
+        self.imp().rang.borrow_mut().insert(id.clone());
+
+        let tab_page = self
+            .imp()
+            .pages
+            .borrow()
+            .get(&id)
+            .map(|page| self.imp().tab_view.page(page));
+        if let Some(tab_page) = tab_page {
+            tab_page.set_needs_attention(true);
+        }
+
+        self.rebuild_sidebar();
+    }
+
+    /// Forgets that a session rang, once the user has looked at it.
+    fn clear_attention(&self, id: &str) {
+        let had = self.imp().rang.borrow_mut().remove(id);
+
+        let tab_page = self
+            .imp()
+            .pages
+            .borrow()
+            .get(id)
+            .map(|page| self.imp().tab_view.page(page));
+        if let Some(tab_page) = tab_page {
+            tab_page.set_needs_attention(false);
+        }
+
+        if had {
+            self.rebuild_sidebar();
+        }
     }
 
     /// Closes a session's page. The session itself keeps running when it is
@@ -826,6 +956,15 @@ impl TkWindow {
                         dialog.close();
                     }
                 })
+                .build(),
+            gio::ActionEntry::builder("session-overview")
+                .activate(|window: &Self, _, _| {
+                    let overview = &window.imp().overview;
+                    overview.set_open(!overview.is_open());
+                })
+                .build(),
+            gio::ActionEntry::builder("session-find")
+                .activate(|window: &Self, _, _| window.start_session_search())
                 .build(),
             gio::ActionEntry::builder("session-edit")
                 .activate(|window: &Self, _, _| window.edit_session())
