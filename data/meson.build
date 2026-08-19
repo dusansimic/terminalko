@@ -37,10 +37,18 @@ if appstreamcli.found()
   )
 endif
 
-# The schema ID does not vary with the profile: a development build shares
+# The schema IDs do not vary with the profile: a development build shares
 # preferences with the installed application on purpose.
+#
+# All three matter. The folder and session schemas are relocatable, instantiated
+# per UUID, and GLib treats a missing schema as fatal — an installed build without
+# them aborts as soon as it touches a session.
 install_data(
-  'me.dusansimic.terminalko.gschema.xml',
+  [
+    'me.dusansimic.terminalko.gschema.xml',
+    'me.dusansimic.terminalko.folder.gschema.xml',
+    'me.dusansimic.terminalko.session.gschema.xml',
+  ],
   install_dir: datadir / 'glib-2.0' / 'schemas',
 )
 

@@ -132,6 +132,27 @@ meson install -C build
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
 | `build-aux/` | `cargo-build.sh` (meson glue), `ci.sh`, `smoke.sh` |
 
+## Packaging
+
+An rpm can be built from a distribution tarball:
+
+```sh
+meson setup build
+meson dist -C build --no-tests          # tarball from git HEAD
+rpmdev-setuptree
+cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/
+rpmbuild -ba build-aux/terminalko.spec
+```
+
+Note that `meson dist` archives **git HEAD**, so uncommitted changes are not in
+the tarball, and that `%build` runs cargo, which fetches dependencies — fine
+locally, not acceptable in an offline build such as Fedora's koji. The spec says
+what to do about that.
+
+A Flatpak manifest does not exist yet: the agent has to reach the host to spawn
+podman, toolbox and ssh, which is a design decision rather than a packaging
+detail.
+
 ## Controlling sessions from a shell
 
 ```sh
