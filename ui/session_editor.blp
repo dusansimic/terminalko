@@ -1,0 +1,154 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $TkSessionEditor: Adw.PreferencesDialog {
+  title: _("Session Settings");
+  content-width: 480;
+
+  Adw.PreferencesPage {
+    Adw.PreferencesGroup {
+      Adw.EntryRow name_row {
+        title: _("Name");
+      }
+
+      Adw.ComboRow type_row {
+        title: _("Type");
+        subtitle: _("What this session connects to");
+
+        model: StringList {
+          strings [
+            _("Local"),
+            _("SSH"),
+            _("Container"),
+            _("Root"),
+          ]
+        };
+      }
+
+      Adw.ComboRow colour_row {
+        title: _("Colour");
+      }
+    }
+
+    Adw.PreferencesGroup command_group {
+      title: _("Command");
+
+      Adw.EntryRow command_row {
+        title: _("Command");
+      }
+
+      Adw.EntryRow cwd_row {
+        title: _("Working Directory");
+      }
+
+      Adw.SwitchRow login_shell_row {
+        title: _("Login Shell");
+      }
+    }
+
+    Adw.PreferencesGroup ssh_group {
+      title: _("SSH");
+      visible: false;
+
+      Adw.EntryRow ssh_host_row {
+        title: _("Host");
+      }
+
+      Adw.SpinRow ssh_port_row {
+        title: _("Port");
+
+        adjustment: Adjustment {
+          lower: 1;
+          upper: 65535;
+          step-increment: 1;
+          value: 22;
+        };
+      }
+
+      Adw.EntryRow ssh_user_row {
+        title: _("User");
+      }
+    }
+
+    Adw.PreferencesGroup container_group {
+      title: _("Container");
+      visible: false;
+
+      Adw.ComboRow runtime_row {
+        title: _("Runtime");
+
+        model: StringList {
+          strings [
+            "Podman",
+            "Docker",
+            "Toolbox",
+            "Distrobox",
+          ]
+        };
+      }
+
+      Adw.EntryRow container_name_row {
+        title: _("Container");
+      }
+
+      Adw.SwitchRow container_autostart_row {
+        title: _("Start Container If Stopped");
+      }
+    }
+
+    Adw.PreferencesGroup root_group {
+      title: _("Privileges");
+      visible: false;
+
+      Adw.ComboRow escalation_row {
+        title: _("Method");
+        subtitle: _("sudo asks in the terminal; run0 and pkexec ask the desktop");
+
+        model: StringList {
+          strings [
+            "sudo",
+            "run0",
+            "pkexec",
+          ]
+        };
+      }
+
+      Adw.EntryRow escalation_user_row {
+        title: _("Become");
+      }
+
+      Adw.SwitchRow privileged_autostart_row {
+        title: _("Allow Starting Automatically");
+        subtitle: _("A privilege prompt at login has to be asked for");
+      }
+    }
+
+    Adw.PreferencesGroup {
+      title: _("Behaviour");
+
+      Adw.SwitchRow autostart_row {
+        title: _("Start With The Session Agent");
+      }
+
+      Adw.SwitchRow persistent_row {
+        title: _("Keep Running Without A Window");
+      }
+
+      Adw.ComboRow restart_row {
+        title: _("Restart When It Exits");
+
+        model: StringList {
+          strings [
+            _("Never"),
+            _("On Failure"),
+            _("Always"),
+          ]
+        };
+      }
+
+      Adw.SwitchRow confirm_close_row {
+        title: _("Confirm Before Closing");
+      }
+    }
+  }
+}

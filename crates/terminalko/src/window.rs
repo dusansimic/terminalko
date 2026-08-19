@@ -818,6 +818,18 @@ impl TkWindow {
                     }
                 })
                 .build(),
+            // Closing the top dialog. Escape does this for a user; a script
+            // driving the window needs to be able to say it.
+            gio::ActionEntry::builder("close-dialog")
+                .activate(|window: &Self, _, _| {
+                    if let Some(dialog) = window.visible_dialog() {
+                        dialog.close();
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("session-edit")
+                .activate(|window: &Self, _, _| window.edit_session())
+                .build(),
             gio::ActionEntry::builder("session-rename")
                 .activate(|window: &Self, _, _| window.rename_session())
                 .build(),
@@ -986,6 +998,45 @@ impl TkWindow {
                 window.rebuild_sidebar();
             }
         ));
+    }
+
+    /// Opens the settings for a session. Changes apply as they are made, so the
+    /// dialog has nothing to confirm.
+    fn edit_session(&self) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        let editor = crate::editor::TkSessionEditor::new(&session);
+
+        // The sidebar and the open page follow whatever was changed.
+        editor.connect_closed(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                window.rebuild_sidebar();
+                window.update_title();
+                window.refresh_accents();
+            }
+        ));
+
+        editor.present(Some(self));
+    }
+
+    /// Re-applies accents to open pages, after a colour has changed.
+    fn refresh_accents(&self) {
+        let pages: Vec<(String, TkPage)> = self
+            .imp()
+            .pages
+            .borrow()
+            .iter()
+            .map(|(id, page)| (id.clone(), page.clone()))
+            .collect();
+
+        for (id, page) in pages {
+            let session = self.store().session(&id);
+            page.set_accent(self.store().resolved_colour(&session).as_deref());
+        }
     }
 
     fn rename_session(&self) {
@@ -1190,6 +1241,7 @@ fn session_menu() -> gio::Menu {
 
     let section = gio::Menu::new();
     section.append(Some("_Rename…"), Some("win.session-rename"));
+    section.append(Some("_Settings…"), Some("win.session-edit"));
     section.append_submenu(Some("Set _Colour"), &colour_menu());
     section.append(Some("Move _Up"), Some("win.session-move-up"));
     section.append(Some("Move _Down"), Some("win.session-move-down"));

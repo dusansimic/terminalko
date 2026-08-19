@@ -127,10 +127,14 @@ expect_scale 1.1
 activate zoom-reset
 expect_scale 1.0
 
-for action in search search-next search-previous select-all copy paste; do
+for action in search search-next search-previous select-all copy paste session-edit; do
   activate "$action"
   echo "ok: $action"
 done
+
+# A dialog left open would block the window from closing later on.
+gdbus call --session --dest "$bus" --object-path "$window" \
+  --method org.gtk.Actions.Activate "close-dialog" "[]" "{}" >/dev/null 2>&1 || true
 
 # --- the session tree ---------------------------------------------------------
 

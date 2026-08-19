@@ -285,6 +285,14 @@ impl Session {
         self.settings.boolean("login-shell")
     }
 
+    pub fn set_login_shell(&self, login_shell: bool) {
+        write(
+            &self.settings,
+            "login-shell",
+            self.settings.set_boolean("login-shell", login_shell),
+        );
+    }
+
     #[must_use]
     pub fn autostart(&self) -> bool {
         self.settings.boolean("autostart")
@@ -316,6 +324,29 @@ impl Session {
         RestartPolicy::from_nick(self.settings.string("restart").as_str())
     }
 
+    pub fn set_restart(&self, policy: RestartPolicy) {
+        write(
+            &self.settings,
+            "restart",
+            self.settings.set_string("restart", policy.nick()),
+        );
+    }
+
+    /// Whether closing this session asks first, as configured. [`Self::confirm_close`]
+    /// is what callers should use: it also accounts for the session's type.
+    #[must_use]
+    pub fn confirm_close_setting(&self) -> bool {
+        self.settings.boolean("confirm-close")
+    }
+
+    pub fn set_confirm_close(&self, confirm: bool) {
+        write(
+            &self.settings,
+            "confirm-close",
+            self.settings.set_boolean("confirm-close", confirm),
+        );
+    }
+
     #[must_use]
     pub fn confirm_close(&self) -> bool {
         // A root session is dangerous to close by accident regardless of what
@@ -341,10 +372,26 @@ impl Session {
         self.settings.uint("ssh-port")
     }
 
+    pub fn set_ssh_port(&self, port: u32) {
+        write(
+            &self.settings,
+            "ssh-port",
+            self.settings.set_uint("ssh-port", port.clamp(1, 65535)),
+        );
+    }
+
     /// Empty means whatever ssh would choose by itself.
     #[must_use]
     pub fn ssh_user(&self) -> String {
         self.settings.string("ssh-user").to_string()
+    }
+
+    pub fn set_ssh_user(&self, user: &str) {
+        write(
+            &self.settings,
+            "ssh-user",
+            self.settings.set_string("ssh-user", user),
+        );
     }
 
     #[must_use]
@@ -389,6 +436,14 @@ impl Session {
         self.settings.boolean("container-autostart")
     }
 
+    pub fn set_container_autostart(&self, autostart: bool) {
+        write(
+            &self.settings,
+            "container-autostart",
+            self.settings.set_boolean("container-autostart", autostart),
+        );
+    }
+
     #[must_use]
     pub fn escalation(&self) -> Escalation {
         Escalation::from_nick(self.settings.string("escalation").as_str())
@@ -411,6 +466,18 @@ impl Session {
         } else {
             user.to_string()
         }
+    }
+
+    pub fn set_escalation_user(&self, user: &str) {
+        write(
+            &self.settings,
+            "escalation-user",
+            self.settings.set_string("escalation-user", user),
+        );
+    }
+
+    pub fn set_cwd_string(&self, cwd: &str) {
+        self.set_cwd((!cwd.is_empty()).then_some(cwd));
     }
 
     /// Whether a root session is permitted to start by itself.
@@ -1143,6 +1210,47 @@ mod tests {
             assert!(!store.tidy().is_clean());
             assert!(store.tidy().is_clean(), "a tidy tree needs no repair");
             assert_eq!(store.layout().scratch[0].id(), session.id());
+        });
+    }
+
+    #[test]
+    fn every_editable_setting_survives_a_round_trip() {
+        with_store(|store| {
+            let session = store.create_session(None, "everything");
+
+            session.set_login_shell(true);
+            session.set_restart(RestartPolicy::Always);
+            session.set_confirm_close(true);
+            session.set_ssh_port(2222);
+            session.set_ssh_user("dusan");
+            session.set_container_autostart(true);
+            session.set_escalation_user("postgres");
+            session.set_cwd_string("/srv");
+
+            let reread = store.session(session.id());
+            assert!(reread.login_shell());
+            assert_eq!(reread.restart(), RestartPolicy::Always);
+            assert!(reread.confirm_close_setting());
+            assert_eq!(reread.ssh_port(), 2222);
+            assert_eq!(reread.ssh_user(), "dusan");
+            assert!(reread.container_autostart());
+            assert_eq!(reread.escalation_user(), "postgres");
+            assert_eq!(reread.cwd().as_deref(), Some("/srv"));
+
+            session.set_cwd_string("");
+            assert!(
+                store.session(session.id()).cwd().is_none(),
+                "an empty directory means the home directory"
+            );
+        });
+    }
+
+    #[test]
+    fn an_impossible_port_is_brought_into_range() {
+        with_store(|store| {
+            let session = store.create_session(None, "port");
+            session.set_ssh_port(0);
+            assert_eq!(session.ssh_port(), 1, "zero is not a port");
         });
     }
 

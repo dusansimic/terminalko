@@ -101,6 +101,22 @@ A spec sent over the socket always describes a *local* session. Anything else is
 read from the configuration by the agent itself, so no window can ask it to
 become root by inventing a command.
 
+## The session editor
+
+`Settings…` on a session's context menu, or `Ctrl+Shift+,`, opens a dialog with
+the settings for that session. It has **no confirmation**: changes apply as they
+are made, because the configuration is where a session lives and there is nowhere
+else to keep a draft.
+
+Only the groups that mean something for the type are shown — an ssh session has
+no container to name — and changing the type reveals the right ones. Two rows
+follow the type rather than the user:
+
+* a root session's *Confirm Before Closing* is on and cannot be turned off, as
+  the model enforces it anyway;
+* *Login Shell* is hidden for ssh and container sessions, which decide that
+  themselves.
+
 ## Settings
 
 `type`, `login-shell`, `ssh-host`, `ssh-port`, `ssh-user`, `ssh-extra-args`,

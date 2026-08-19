@@ -2,6 +2,7 @@
 
 mod accent;
 mod application;
+mod editor;
 mod link;
 mod matcher;
 mod page;

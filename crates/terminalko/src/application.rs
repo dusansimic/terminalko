@@ -101,6 +101,7 @@ impl TkApplication {
             ("win.session-new", &["<Control><Shift>t"][..]),
             ("win.folder-new", &["<Control><Shift>d"][..]),
             ("win.toggle-sidebar", &["F9"][..]),
+            ("win.session-edit", &["<Control><Shift>comma"][..]),
             ("win.session-next", &["<Alt>Down"][..]),
             ("win.session-previous", &["<Alt>Up"][..]),
             ("win.search-next", &["<Control><Shift>g"][..]),

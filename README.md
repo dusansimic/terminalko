@@ -35,8 +35,8 @@ toolbox or distrobox) or root (sudo, run0 or pkexec). The New menu is filled fro
 the user's ssh configuration and the containers the installed runtimes know
 about. Misconfigured sessions fail with a reason instead of a dead terminal.
 
-Still to come: a session editor for the type-specific settings, and preferences
-(M5).
+Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
+needs. Still to come: application preferences (M5).
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the
@@ -49,6 +49,7 @@ session agent, session types.
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
 | `Ctrl+Shift+N` / `W` | new window, close window |
 | `Ctrl+Shift+T` / `D` | new session, new folder |
+| `Ctrl+Shift+,` | settings for the selected session |
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
 | `F9` | show or hide the sidebar |

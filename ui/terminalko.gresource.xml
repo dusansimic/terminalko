@@ -2,6 +2,7 @@
 <gresources>
   <gresource prefix="/me/dusansimic/terminalko">
     <file compressed="true">page.ui</file>
+    <file compressed="true">session_editor.ui</file>
     <file compressed="true">window.ui</file>
   </gresource>
 </gresources>
