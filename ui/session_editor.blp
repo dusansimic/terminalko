@@ -46,6 +46,19 @@ template $TkSessionEditor: Adw.PreferencesDialog {
       }
     }
 
+    Adw.PreferencesGroup {
+      title: _("Appearance");
+      description: _("Empty follows the application preferences");
+
+      Adw.EntryRow font_override_row {
+        title: _("Font");
+      }
+
+      Adw.ComboRow palette_override_row {
+        title: _("Palette");
+      }
+    }
+
     Adw.PreferencesGroup ssh_group {
       title: _("SSH");
       visible: false;

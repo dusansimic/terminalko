@@ -61,6 +61,10 @@ nothing is left in the backend.
   `never` instead of failing, so a downgrade cannot break startup.
 * **A root session always confirms before closing**, whatever `confirm-close`
   says. That is enforced in the model, not the UI, so no code path can skip it.
+* Closing only asks when there is something to lose: the session is running, it
+  is **not** persistent (a persistent one keeps running, so there is nothing to
+  confirm), and it is configured to ask. Cancelling leaves the page and the
+  session exactly as they were.
 
 ## Testing
 

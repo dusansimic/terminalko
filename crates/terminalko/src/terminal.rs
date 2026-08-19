@@ -38,6 +38,9 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct TkTerminal {
         pub settings: Settings,
+        /// Font and palette for this session alone, when it has its own.
+        pub font_override: RefCell<Option<String>>,
+        pub palette_override: RefCell<Option<String>>,
         /// Which kind of link each VTE match tag corresponds to.
         pub match_kinds: RefCell<HashMap<i32, MatchKind>>,
         /// Built on first use, then reused with a fresh model each time.
@@ -127,10 +130,25 @@ impl TkTerminal {
         );
     }
 
+    /// Sets the session's own font and palette, either of which may be absent,
+    /// in which case the application preference applies.
+    pub fn set_overrides(&self, font: Option<&str>, palette: Option<&str>) {
+        let imp = self.imp();
+        *imp.font_override.borrow_mut() = font.map(ToOwned::to_owned);
+        *imp.palette_override.borrow_mut() = palette.map(ToOwned::to_owned);
+        self.apply_settings();
+    }
+
     fn apply_settings(&self) {
         let settings = self.settings();
 
-        let font = gtk::pango::FontDescription::from_string(&settings.font());
+        let chosen_font = self
+            .imp()
+            .font_override
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| settings.font());
+        let font = gtk::pango::FontDescription::from_string(&chosen_font);
         self.set_font_desc(Some(&font));
         self.set_font_scale(settings.font_scale());
 
@@ -161,7 +179,14 @@ impl TkTerminal {
             Theme::Night => true,
         };
 
-        let scheme = palette::by_id(&settings.palette())
+        let chosen_palette = self
+            .imp()
+            .palette_override
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| settings.palette());
+
+        let scheme = palette::by_id(&chosen_palette)
             .scheme(dark)
             .resolve(settings.transparency());
         let colours: Vec<&gtk::gdk::RGBA> = scheme.colours.iter().collect();

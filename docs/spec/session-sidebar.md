@@ -43,6 +43,18 @@ A session that is both selected **and** in a focused window is not marked — yo
 were already there, and a mark you have to dismiss for something you just saw is
 noise. Marking happens only when `visual-bell` is set; the sound is VTE's own.
 
+## When a session ends
+
+A session that ends while you are watching it says so in its own terminal, and
+nothing else happens. One that ends while the window is unfocused, or while
+another session is selected, raises a desktop notification naming the session and
+its exit code. A session the agent is about to restart raises nothing — it will be
+back.
+
+Notifications are keyed by session, so one that fails repeatedly replaces its own
+notification rather than stacking them up, and are skipped entirely when nothing
+on the session bus can show them.
+
 ## Finding a session
 
 `Ctrl+Shift+P` reveals a search entry above the sidebar and filters rows by name,

@@ -44,6 +44,11 @@ mod imp {
         pub login_shell_row: TemplateChild<adw::SwitchRow>,
 
         #[template_child]
+        pub font_override_row: TemplateChild<adw::EntryRow>,
+        #[template_child]
+        pub palette_override_row: TemplateChild<adw::ComboRow>,
+
+        #[template_child]
         pub ssh_group: TemplateChild<adw::PreferencesGroup>,
         #[template_child]
         pub ssh_host_row: TemplateChild<adw::EntryRow>,
@@ -136,6 +141,14 @@ impl TkSessionEditor {
         }
         self.imp().colour_row.set_model(Some(&names));
 
+        // "Default" first, then every palette: a session follows the application
+        // preference unless it says otherwise.
+        let palettes = gtk::StringList::new(&["Default"]);
+        for entry in crate::palette::all() {
+            palettes.append(entry.name);
+        }
+        self.imp().palette_override_row.set_model(Some(&palettes));
+
         self.connect_rows();
     }
 
@@ -153,6 +166,13 @@ impl TkSessionEditor {
             .unwrap_or(0);
         imp.colour_row
             .set_selected(u32::try_from(position).unwrap_or(0));
+
+        imp.font_override_row
+            .set_text(&session.font_override().unwrap_or_default());
+        imp.palette_override_row
+            .set_selected(palette_override_position(
+                session.palette_override().as_deref(),
+            ));
 
         imp.command_row.set_text(&session.command().join(" "));
         imp.cwd_row.set_text(&session.cwd().unwrap_or_default());
@@ -300,6 +320,28 @@ impl TkSessionEditor {
             }
         ));
 
+        imp.font_override_row.connect_changed(glib::clone!(
+            #[weak(rename_to = editor)]
+            self,
+            move |row| {
+                let text = row.text();
+                let font = text.trim();
+                editor.with_session(|session| {
+                    session.set_font_override((!font.is_empty()).then_some(font));
+                });
+            }
+        ));
+
+        imp.palette_override_row
+            .connect_selected_notify(glib::clone!(
+                #[weak(rename_to = editor)]
+                self,
+                move |row| {
+                    let chosen = palette_override_at(row.selected());
+                    editor.with_session(|session| session.set_palette_override(chosen));
+                }
+            ));
+
         imp.ssh_host_row.connect_changed(glib::clone!(
             #[weak(rename_to = editor)]
             self,
@@ -436,6 +478,29 @@ fn pretty(name: &str) -> String {
     }
 }
 
+/// Position of a palette override in the picker, where zero means "default".
+fn palette_override_position(id: Option<&str>) -> u32 {
+    let Some(id) = id else {
+        return 0;
+    };
+
+    crate::palette::all()
+        .iter()
+        .position(|entry| entry.id == id)
+        .and_then(|index| u32::try_from(index + 1).ok())
+        .unwrap_or(0)
+}
+
+/// The palette a picker position means, or `None` for "default".
+fn palette_override_at(position: u32) -> Option<&'static str> {
+    if position == 0 {
+        return None;
+    }
+
+    let index = usize::try_from(position).unwrap_or(0) - 1;
+    crate::palette::all().get(index).map(|entry| entry.id)
+}
+
 fn kind_position(kind: SessionKind) -> u32 {
     match kind {
         SessionKind::Local => 0,
@@ -547,6 +612,24 @@ mod tests {
         assert_eq!(runtime_at(99), ContainerRuntime::Podman);
         assert_eq!(escalation_at(99), Escalation::Sudo);
         assert_eq!(restart_at(99), RestartPolicy::Never);
+    }
+
+    #[test]
+    fn a_palette_override_maps_both_ways_with_default_first() {
+        assert_eq!(palette_override_position(None), 0);
+        assert_eq!(palette_override_at(0), None);
+
+        for entry in crate::palette::all() {
+            let position = palette_override_position(Some(entry.id));
+            assert!(position > 0, "a palette is never in the default slot");
+            assert_eq!(palette_override_at(position), Some(entry.id));
+        }
+    }
+
+    #[test]
+    fn an_unknown_palette_override_shows_as_default() {
+        assert_eq!(palette_override_position(Some("no-such-palette")), 0);
+        assert_eq!(palette_override_at(999), None);
     }
 
     #[test]

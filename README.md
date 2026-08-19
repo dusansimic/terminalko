@@ -39,9 +39,12 @@ Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
 needs, and application preferences live behind `Ctrl+,`.
 
 **M5 in progress.** Sessions that ring while you are elsewhere are marked,
-`Ctrl+Shift+P` finds a session by name, and `Ctrl+Shift+O` shows every open
-session at once. Still to come: per-session font and palette overrides, desktop
-notifications, and import/export of the session tree.
+sessions can carry their own font and palette, closing something that is still
+running asks first, a session that ends unwatched raises a notification, and
+`Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
+
+Remaining work is tracked as issues: drag-reorder in the sidebar, export/import
+of the session tree, i18n, and background transparency.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the

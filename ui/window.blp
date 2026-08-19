@@ -6,84 +6,86 @@ template $TkWindow: Adw.ApplicationWindow {
   width-request: 360;
   height-request: 294;
 
-  content: Adw.OverlaySplitView split_view {
-    sidebar-width-fraction: 0.22;
-    max-sidebar-width: 320;
+  content: Adw.ToastOverlay toasts {
+    child: Adw.OverlaySplitView split_view {
+      sidebar-width-fraction: 0.22;
+      max-sidebar-width: 320;
 
-    sidebar: Adw.ToolbarView {
-      [top]
-      Adw.HeaderBar {
-        show-title: false;
-
-        [start]
-        MenuButton new_button {
-          icon-name: "list-add-symbolic";
-          tooltip-text: _("New Session or Folder");
-          menu-model: new_menu;
-        }
-
-        [end]
-        MenuButton {
-          primary: true;
-          icon-name: "open-menu-symbolic";
-          tooltip-text: _("Main Menu");
-          menu-model: primary_menu;
-        }
-      }
-
-      [top]
-      SearchBar session_search_bar {
-        show-close-button: true;
-
-        child: SearchEntry session_search_entry {
-          placeholder-text: _("Find a session");
-          hexpand: true;
-        };
-      }
-
-      content: Adw.Sidebar sidebar {
-        placeholder: Adw.StatusPage {
-          icon-name: "utilities-terminal-symbolic";
-          title: _("No Sessions");
-          description: _("Create a session to get started.");
-        };
-      };
-    };
-
-    content: Adw.TabOverview overview {
-      view: tab_view;
-      enable-new-tab: false;
-
-      child: Adw.ToolbarView {
+      sidebar: Adw.ToolbarView {
         [top]
         Adw.HeaderBar {
+          show-title: false;
+
           [start]
-          ToggleButton sidebar_button {
-            icon-name: "sidebar-show-symbolic";
-            tooltip-text: _("Toggle Sidebar");
-            active: bind split_view.show-sidebar bidirectional;
-          }
-
-          title-widget: Adw.WindowTitle window_title {
-            title: _("Terminalko");
-          };
-
-          [end]
-          Adw.TabButton {
-            view: tab_view;
-            tooltip-text: _("Show All Sessions");
-            action-name: "win.session-overview";
+          MenuButton new_button {
+            icon-name: "list-add-symbolic";
+            tooltip-text: _("New Session or Folder");
+            menu-model: new_menu;
           }
 
           [end]
-          Button {
-            icon-name: "edit-find-symbolic";
-            tooltip-text: _("Find in Output");
-            action-name: "win.search";
+          MenuButton {
+            primary: true;
+            icon-name: "open-menu-symbolic";
+            tooltip-text: _("Main Menu");
+            menu-model: primary_menu;
           }
         }
 
-        content: Adw.TabView tab_view {};
+        [top]
+        SearchBar session_search_bar {
+          show-close-button: true;
+
+          child: SearchEntry session_search_entry {
+            placeholder-text: _("Find a session");
+            hexpand: true;
+          };
+        }
+
+        content: Adw.Sidebar sidebar {
+          placeholder: Adw.StatusPage {
+            icon-name: "utilities-terminal-symbolic";
+            title: _("No Sessions");
+            description: _("Create a session to get started.");
+          };
+        };
+      };
+
+      content: Adw.TabOverview overview {
+        view: tab_view;
+        enable-new-tab: false;
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {
+            [start]
+            ToggleButton sidebar_button {
+              icon-name: "sidebar-show-symbolic";
+              tooltip-text: _("Toggle Sidebar");
+              active: bind split_view.show-sidebar bidirectional;
+            }
+
+            title-widget: Adw.WindowTitle window_title {
+              title: _("Terminalko");
+            };
+
+            [end]
+            Adw.TabButton {
+              view: tab_view;
+              tooltip-text: _("Show All Sessions");
+              action-name: "win.session-overview";
+            }
+
+            [end]
+            Button {
+              icon-name: "edit-find-symbolic";
+              tooltip-text: _("Find in Output");
+              action-name: "win.search";
+            }
+          }
+
+          content: Adw.TabView tab_view {};
+        };
       };
     };
   };

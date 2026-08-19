@@ -141,6 +141,14 @@ impl TkPage {
         self.terminal().show_notice(text);
     }
 
+    /// Applies the session's own font and palette, if it has them.
+    pub fn apply_session_appearance(&self, session: &Session) {
+        self.terminal().set_overrides(
+            session.font_override().as_deref(),
+            session.palette_override().as_deref(),
+        );
+    }
+
     /// Applies a named accent, replacing any previous one.
     pub fn set_accent(&self, accent: Option<&str>) {
         let mut held = self.imp().accent_class.borrow_mut();

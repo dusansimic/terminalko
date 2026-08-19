@@ -18,7 +18,8 @@ visible while the dialog is still open.
 
 Per-session settings are a different dialog, reached from the session's own
 context menu. Anything here is the default that sessions without an override
-follow.
+follow: a session may set its own **font** and **palette**, and an empty value
+there means "follow these preferences".
 
 ## Edge cases
 

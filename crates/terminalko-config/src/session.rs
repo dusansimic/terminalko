@@ -354,6 +354,40 @@ impl Session {
         self.settings.boolean("confirm-close") || self.kind() == SessionKind::Root
     }
 
+    /// Font for this session alone, or `None` to follow the application
+    /// preference.
+    #[must_use]
+    pub fn font_override(&self) -> Option<String> {
+        let font = self.settings.string("font-override");
+        (!font.is_empty()).then(|| font.to_string())
+    }
+
+    pub fn set_font_override(&self, font: Option<&str>) {
+        write(
+            &self.settings,
+            "font-override",
+            self.settings
+                .set_string("font-override", font.unwrap_or_default()),
+        );
+    }
+
+    /// Palette for this session alone, or `None` to follow the application
+    /// preference.
+    #[must_use]
+    pub fn palette_override(&self) -> Option<String> {
+        let palette = self.settings.string("palette-override");
+        (!palette.is_empty()).then(|| palette.to_string())
+    }
+
+    pub fn set_palette_override(&self, palette: Option<&str>) {
+        write(
+            &self.settings,
+            "palette-override",
+            self.settings
+                .set_string("palette-override", palette.unwrap_or_default()),
+        );
+    }
+
     #[must_use]
     pub fn ssh_host(&self) -> String {
         self.settings.string("ssh-host").to_string()
@@ -1327,6 +1361,27 @@ pub(crate) mod tests {
                 !session.may_autostart(),
                 "permission is not a request to start"
             );
+        });
+    }
+
+    #[test]
+    fn appearance_overrides_default_to_following_the_application() {
+        with_store(|store| {
+            let session = store.create_session(None, "plain");
+            assert!(session.font_override().is_none());
+            assert!(session.palette_override().is_none());
+
+            session.set_font_override(Some("Fira Code 13"));
+            session.set_palette_override(Some("nord"));
+
+            let reread = store.session(session.id());
+            assert_eq!(reread.font_override().as_deref(), Some("Fira Code 13"));
+            assert_eq!(reread.palette_override().as_deref(), Some("nord"));
+
+            session.set_font_override(None);
+            session.set_palette_override(None);
+            assert!(store.session(session.id()).font_override().is_none());
+            assert!(store.session(session.id()).palette_override().is_none());
         });
     }
 

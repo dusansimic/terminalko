@@ -30,6 +30,8 @@ mod imp {
     #[template(resource = "/me/dusansimic/terminalko/window.ui")]
     pub struct TkWindow {
         #[template_child]
+        pub toasts: TemplateChild<adw::ToastOverlay>,
+        #[template_child]
         pub split_view: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
         pub sidebar: TemplateChild<adw::Sidebar>,
@@ -411,17 +413,36 @@ impl TkWindow {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, page| {
-                if let Ok(child) = page.child().downcast::<TkPage>() {
-                    let id = child.session_id();
-                    window.release_session(&id);
-                    window.imp().pages.borrow_mut().remove(&id);
+            move |view, page| {
+                let Ok(child) = page.child().downcast::<TkPage>() else {
+                    return glib::Propagation::Proceed;
+                };
+
+                let id = child.session_id();
+
+                if window.needs_close_confirmation(&id) {
+                    // AdwTabView's contract: stop the close, then finish it once
+                    // the answer is known.
+                    glib::spawn_future_local(glib::clone!(
+                        #[weak]
+                        window,
+                        #[strong]
+                        view,
+                        #[strong]
+                        page,
+                        async move {
+                            let confirmed = window.confirm_close(&id).await;
+                            if confirmed {
+                                window.finish_closing(&id);
+                            }
+                            view.close_page_finish(&page, confirmed);
+                        }
+                    ));
+
+                    return glib::Propagation::Stop;
                 }
-                glib::idle_add_local_once(glib::clone!(
-                    #[weak]
-                    window,
-                    move || window.rebuild_sidebar()
-                ));
+
+                window.finish_closing(&id);
                 glib::Propagation::Proceed
             }
         ));
@@ -486,6 +507,7 @@ impl TkWindow {
         let session = imp.store.session(id);
         let page = TkPage::new(&session);
         page.set_accent(imp.store.resolved_colour(&session).as_deref());
+        page.apply_session_appearance(&session);
 
         page.connect_closure(
             "title-changed",
@@ -567,6 +589,48 @@ impl TkWindow {
         self.rebuild_sidebar();
     }
 
+    /// Tells the desktop that a session ended, when the user was not watching it.
+    ///
+    /// A session ending in front of you needs no notification — the terminal says
+    /// so itself. One that ends while the window is unfocused, or while another
+    /// session is selected, is exactly what a notification is for. A session
+    /// about to be restarted is not worth interrupting anyone over.
+    fn notify_exit(&self, id: &str, code: i32, will_restart: bool) {
+        if will_restart {
+            return;
+        }
+
+        let watching = self.is_active()
+            && self
+                .selected_page()
+                .is_some_and(|selected| selected.session_id() == id);
+        if watching {
+            return;
+        }
+
+        let Some(application) = self.application() else {
+            return;
+        };
+
+        if !notifications_available() {
+            return;
+        }
+
+        let name = self.store().session(id).name();
+        let body = if code == 0 {
+            format!("{name} finished")
+        } else {
+            format!("{name} exited with {code}")
+        };
+
+        let notification = gio::Notification::new("Session ended");
+        notification.set_body(Some(&body));
+
+        // Keyed by session, so a session that ends repeatedly replaces its own
+        // notification instead of stacking them up.
+        application.send_notification(Some(&format!("session-exited-{id}")), &notification);
+    }
+
     /// Forgets that a session rang, once the user has looked at it.
     fn clear_attention(&self, id: &str) {
         let had = self.imp().rang.borrow_mut().remove(id);
@@ -584,6 +648,46 @@ impl TkWindow {
         if had {
             self.rebuild_sidebar();
         }
+    }
+
+    /// Whether closing this session should ask first: only when something is
+    /// actually running in it, it is configured to ask (root sessions always
+    /// are), and it would be stopped rather than left running.
+    fn needs_close_confirmation(&self, id: &str) -> bool {
+        let session = self.store().session(id);
+
+        !session.persistent() && session.confirm_close() && self.imp().running.borrow().contains(id)
+    }
+
+    async fn confirm_close(&self, id: &str) -> bool {
+        let session = self.store().session(id);
+        let name = session.name();
+
+        let body = if session.kind() == terminalko_config::SessionKind::Root {
+            format!("“{name}” is running as root. Closing it stops what it is doing.")
+        } else {
+            format!("Something is still running in “{name}”. Closing it stops that.")
+        };
+
+        let dialog = adw::AlertDialog::new(Some(&format!("Close “{name}”?")), Some(&body));
+        dialog.add_responses(&[("cancel", "_Cancel"), ("close", "_Close")]);
+        dialog.set_response_appearance("close", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+
+        dialog.choose_future(Some(self)).await == "close"
+    }
+
+    /// The bookkeeping that happens once a page really is going away.
+    fn finish_closing(&self, id: &str) {
+        self.release_session(id);
+        self.imp().pages.borrow_mut().remove(id);
+
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move { window.rebuild_sidebar() }
+        ));
     }
 
     /// Closes a session's page. The session itself keeps running when it is
@@ -709,6 +813,7 @@ impl TkWindow {
                 will_restart,
             } => {
                 self.imp().running.borrow_mut().remove(&id);
+                self.notify_exit(&id, code, will_restart);
 
                 let page = self.imp().pages.borrow().get(&id).cloned();
                 if let Some(page) = page {
@@ -743,10 +848,15 @@ impl TkWindow {
                     return;
                 }
 
-                match id.and_then(|id| self.imp().pages.borrow().get(&id).cloned()) {
-                    Some(page) => page.show_notice(&message),
-                    None => self.report(&message),
+                // Both: the page is where the user is looking, and the toast
+                // survives switching away from it.
+                if let Some(page) = id
+                    .as_ref()
+                    .and_then(|id| self.imp().pages.borrow().get(id).cloned())
+                {
+                    page.show_notice(&message);
                 }
+                self.report(&message);
             }
         }
     }
@@ -787,8 +897,12 @@ impl TkWindow {
         }
     }
 
+    /// Tells the user something. Anything worth interrupting them for arrives
+    /// here, so it goes on screen as well as into the log — a message only in the
+    /// journal is a message nobody reads.
     fn report(&self, message: &str) {
         glib::g_message!("terminalko", "{message}");
+        self.imp().toasts.add_toast(adw::Toast::new(message));
     }
 
     // -- actions ------------------------------------------------------------
@@ -1162,7 +1276,8 @@ impl TkWindow {
         editor.present(Some(self));
     }
 
-    /// Re-applies accents to open pages, after a colour has changed.
+    /// Re-applies per-session appearance to open pages, after the editor has
+    /// changed something.
     fn refresh_accents(&self) {
         let pages: Vec<(String, TkPage)> = self
             .imp()
@@ -1175,6 +1290,7 @@ impl TkWindow {
         for (id, page) in pages {
             let session = self.store().session(&id);
             page.set_accent(self.store().resolved_colour(&session).as_deref());
+            page.apply_session_appearance(&session);
         }
     }
 
@@ -1455,6 +1571,46 @@ fn paste_preview(text: &str) -> gtk::Widget {
     scrolled.add_css_class("card");
 
     scrolled.upcast()
+}
+
+/// Whether anything on the session bus can show a notification.
+///
+/// GLib warns loudly when nothing owns `org.freedesktop.Notifications`, and a
+/// terminal running on a bare system — or in a test harness on a private bus —
+/// should not fill its log with that. Asked once and remembered: a notification
+/// daemon appearing later is not worth a round trip per session exit.
+fn notifications_available() -> bool {
+    use std::cell::OnceCell;
+
+    thread_local! {
+        static AVAILABLE: OnceCell<bool> = const { OnceCell::new() };
+    }
+
+    AVAILABLE.with(|cached| {
+        *cached.get_or_init(|| {
+            let Ok(connection) = gio::bus_get_sync(gio::BusType::Session, gio::Cancellable::NONE)
+            else {
+                return false;
+            };
+
+            let reply = connection.call_sync(
+                Some("org.freedesktop.DBus"),
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus",
+                "NameHasOwner",
+                Some(&("org.freedesktop.Notifications",).to_variant()),
+                None,
+                gio::DBusCallFlags::NONE,
+                1000,
+                gio::Cancellable::NONE,
+            );
+
+            reply
+                .ok()
+                .and_then(|value| value.child_value(0).get::<bool>())
+                .unwrap_or(false)
+        })
+    })
 }
 
 /// Reads a runtime name as the New menu wrote it. An unknown one falls back
