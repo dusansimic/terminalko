@@ -334,3 +334,60 @@ fn a_session_reports_what_it_is_running() {
         .expect("signalled");
     reap(&mut session);
 }
+
+/// Does a resize reach a terminal nested inside another one?
+///
+/// This is the `run0` question: `run0` allocates a pty of its own and forwards
+/// between it and ours, so a session using it has two pseudo-terminals in a row.
+/// `systemd-run --user --pty` uses the same forwarding and needs no polkit
+/// prompt, so it answers the question mechanically.
+///
+/// Skipped when systemd-run is not available or the user manager cannot be
+/// reached — the point is to record the answer where it can be checked, not to
+/// require systemd for the test suite.
+#[test]
+fn a_resize_reaches_a_terminal_nested_in_another() {
+    if !terminalko_agent::launch::program_exists("systemd-run") {
+        eprintln!("skipped: systemd-run is not installed");
+        return;
+    }
+
+    let mut session = Session::start(
+        &spec(&[
+            "systemd-run",
+            "--user",
+            "--pty",
+            "--quiet",
+            "--wait",
+            "--",
+            "/bin/sh",
+            "-c",
+            "while true; do stty size; sleep 0.5; done",
+        ]),
+        80,
+        24,
+    )
+    .expect("the session starts");
+
+    if !wait_for_text(&mut session, "24 80") {
+        let buffered = String::from_utf8_lossy(&session.buffered_contents()).into_owned();
+        session.signal(rustix::process::Signal::TERM).ok();
+        reap(&mut session);
+
+        eprintln!("skipped: systemd-run did not report a size; it said {buffered:?}");
+        return;
+    }
+
+    session.resize(120, 40).expect("the outer pty resizes");
+
+    let forwarded = wait_for_text(&mut session, "40 120");
+
+    session.signal(rustix::process::Signal::TERM).ok();
+    reap(&mut session);
+
+    assert!(
+        forwarded,
+        "a resize should reach the inner terminal; systemd's pty forwarding is \
+         what run0 relies on"
+    );
+}

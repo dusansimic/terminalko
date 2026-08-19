@@ -56,8 +56,11 @@ Notes that are easy to get wrong:
 * **`sudo --` separates a command from sudo's own options**, so a session that
   runs `dnf -y upgrade` cannot have its arguments eaten.
 * **run0 allocates its own pseudo-terminal** and authenticates through polkit,
-  which is a nested pty inside ours. It works, but sudo remains the default
-  because it prompts in the terminal and behaves predictably.
+  which is a nested pty inside ours. Resizing does reach through it: systemd's pty
+  forwarding is what run0 uses, and
+  `a_resize_reaches_a_terminal_nested_in_another` verifies it with
+  `systemd-run --user --pty`, which needs no polkit prompt. sudo remains the
+  default because it prompts in the terminal, which is more predictable.
 
 ## Preflight
 
@@ -68,7 +71,16 @@ Before a pty is allocated:
 * an ssh session must have a host and a container session a container, or it
   fails with what is missing;
 * a container session that asks for it has its container started first, and the
-  runtime's own error is passed through if that fails.
+  runtime's own error is passed through if that fails;
+* a container session that does **not** ask, whose container is not running, is
+  reported as such rather than attempted: the window offers a *Start* button that
+  brings the container up for that attempt only, and `terminalkoctl` prints the
+  runtime command to do it. Starting something once is not the same as asking for
+  it every time, so nothing is written to the configuration.
+
+A runtime that reported nothing, or a container name it does not know, counts as
+running — the session is attempted and the runtime's own error is what the user
+sees. Offering to start something that may not exist would be worse than trying.
 
 The window shows these in the page where the terminal would have been, and
 `terminalkoctl start` prints them and exits non-zero.
@@ -89,6 +101,13 @@ it, a runtime waiting on a network mount — must not take the agent's
 responsiveness with it, and a runtime that fails simply has no containers to
 offer. Parsing is separated from running, so every format is tested against
 recorded output.
+
+Output is drained **while** waiting rather than after the command exits. Waiting
+first looks simpler and is wrong: a pipe holds only a page or two, so a command
+with more to say blocks writing and never exits. `podman ps --format json`
+produces around 13 KiB on a machine with a few containers and did exactly that —
+podman appeared to be missing entirely, because every lookup timed out. A test now
+runs a command that writes 200 KiB.
 
 ## Autostart and privilege
 

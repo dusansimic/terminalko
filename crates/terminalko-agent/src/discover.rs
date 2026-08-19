@@ -5,7 +5,6 @@
 //! already handle keep working. Parsing is separated from running so it can be
 //! tested without any of them installed.
 
-use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -124,8 +123,14 @@ pub fn containers_for(runtime: ContainerRuntime) -> Vec<Container> {
 
 /// Runs a command, giving up on it after [`PATIENCE`].
 ///
-/// Returns `None` if it could not be started, failed, or had to be killed —
-/// none of which is an error worth reporting: a runtime that is not working is
+/// Output is drained **while** waiting, not after the child exits. Waiting first
+/// looks simpler and is wrong: a pipe holds only a page or two, so a command with
+/// more to say than that blocks writing and never exits — `podman ps --format
+/// json` produces around 13 KiB on a machine with a few containers and does
+/// exactly this.
+///
+/// Returns `None` if the command could not be started, failed, or had to be
+/// killed — none of which is worth reporting: a runtime that is not working is
 /// simply one with no containers to offer.
 fn run_briefly(program: &str, arguments: &[&str]) -> Option<String> {
     let mut child = Command::new(program)
@@ -136,32 +141,53 @@ fn run_briefly(program: &str, arguments: &[&str]) -> Option<String> {
         .spawn()
         .ok()?;
 
+    let stdout = child.stdout.take()?;
+
+    // Non-blocking, so draining never waits: the deadline has to stay honest.
+    let flags = rustix::fs::fcntl_getfl(&stdout).ok()?;
+    rustix::fs::fcntl_setfl(&stdout, flags | rustix::fs::OFlags::NONBLOCK).ok()?;
+
     let deadline = Instant::now() + PATIENCE;
+    let mut collected = Vec::new();
+    let mut buffer = [0_u8; 8192];
+    let mut drained = false;
+    let mut status = None;
 
     loop {
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                if !status.success() {
-                    return None;
-                }
-                break;
+        while !drained {
+            match rustix::io::read(&stdout, &mut buffer) {
+                Ok(0) => drained = true,
+                Ok(count) => collected.extend_from_slice(&buffer[..count]),
+                Err(rustix::io::Errno::AGAIN) => break,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => drained = true,
             }
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return None;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
-            Err(_) => return None,
         }
+
+        if status.is_none() {
+            status = child.try_wait().ok().flatten();
+        }
+
+        // Both conditions matter: a child that has exited may still have output
+        // sitting in the pipe.
+        if status.is_some() && drained {
+            break;
+        }
+
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return None;
+        }
+
+        std::thread::sleep(Duration::from_millis(5));
     }
 
-    // Read after exit: these listings are a few kilobytes at most, far below a
-    // pipe's capacity, so the child cannot have blocked on writing.
-    let mut text = String::new();
-    child.stdout.take()?.read_to_string(&mut text).ok()?;
+    if !status?.success() {
+        return None;
+    }
 
-    Some(text)
+    Some(String::from_utf8_lossy(&collected).into_owned())
 }
 
 /// `podman ps --format json` gives one array; a container may have several names.
@@ -296,6 +322,26 @@ fn parse_table(
             build(&columns)
         })
         .collect()
+}
+
+/// Whether a named container should be treated as running, given what a runtime
+/// reported.
+///
+/// Two deliberate fallbacks: a runtime that reported nothing at all cannot be
+/// asked, and a name it does not know may still exist (a runtime it is not the
+/// runtime for, say). Both count as running, so the session is attempted and the
+/// runtime's own error is what the user sees — offering to start something that
+/// may not exist would be worse.
+#[must_use]
+pub fn treat_as_running(containers: &[Container], name: &str) -> bool {
+    if containers.is_empty() {
+        return true;
+    }
+
+    containers
+        .iter()
+        .find(|container| container.name == name)
+        .is_none_or(|container| container.running)
 }
 
 #[cfg(test)]
@@ -441,6 +487,21 @@ def456       | arch                 | Exited (0)         | docker.io/library/arc
         assert!(parse_distrobox("").is_empty());
     }
 
+    /// The bug this guards against: waiting for a command to exit before reading
+    /// it deadlocks as soon as it writes more than a pipe holds.
+    #[test]
+    fn a_command_that_says_more_than_a_pipe_holds_is_read_in_full() {
+        // Around 200 KiB, far past any pipe buffer.
+        let text = run_briefly(
+            "sh",
+            &["-c", "i=0; while [ $i -lt 5000 ]; do echo 0123456789012345678901234567890123456789; i=$((i+1)); done"],
+        )
+        .expect("a chatty command still finishes");
+
+        assert_eq!(text.lines().count(), 5000, "every line should arrive");
+        assert!(text.len() > 200_000, "got {} bytes", text.len());
+    }
+
     #[test]
     fn a_command_that_never_finishes_is_given_up_on() {
         let start = Instant::now();
@@ -463,6 +524,46 @@ def456       | arch                 | Exited (0)         | docker.io/library/arc
     fn a_commands_output_comes_back() {
         let text = run_briefly("printf", &["hello"]).expect("printf works");
         assert_eq!(text, "hello");
+    }
+
+    #[test]
+    fn a_stopped_container_is_recognised() {
+        let containers = vec![
+            Container {
+                runtime: ContainerRuntime::Podman,
+                name: "up".to_owned(),
+                image: String::new(),
+                running: true,
+            },
+            Container {
+                runtime: ContainerRuntime::Podman,
+                name: "down".to_owned(),
+                image: String::new(),
+                running: false,
+            },
+        ];
+
+        assert!(treat_as_running(&containers, "up"));
+        assert!(!treat_as_running(&containers, "down"));
+    }
+
+    #[test]
+    fn an_unknown_container_is_left_to_the_runtime() {
+        let containers = vec![Container {
+            runtime: ContainerRuntime::Podman,
+            name: "up".to_owned(),
+            image: String::new(),
+            running: true,
+        }];
+
+        assert!(
+            treat_as_running(&containers, "never-heard-of-it"),
+            "a name the runtime does not know is not the same as a stopped one"
+        );
+        assert!(
+            treat_as_running(&[], "anything"),
+            "a runtime that said nothing cannot be asked"
+        );
     }
 
     #[test]

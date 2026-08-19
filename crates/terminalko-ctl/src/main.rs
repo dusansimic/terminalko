@@ -210,6 +210,19 @@ fn start(arguments: &[String]) -> Result<(), String> {
             ))) if which == id => {
                 return Err(format!("it exited immediately with {code}"));
             }
+            Ok(Some((
+                Event::ContainerStopped {
+                    id: which,
+                    name,
+                    runtime,
+                },
+                _,
+            ))) if which == id => {
+                // A window offers a button for this; a shell gets the command.
+                return Err(format!(
+                    "container {name} is not running: start it with `{runtime} start {name}`, or turn on \"start container if stopped\" for this session"
+                ));
+            }
             // Anything else is about another session.
             Ok(_) => {}
             Err(error) => return Err(error.to_string()),

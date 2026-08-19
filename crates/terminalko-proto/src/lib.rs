@@ -17,7 +17,8 @@ use serde::{Deserialize, Serialize};
 ///
 /// * 1 — first version
 /// * 2 — `SessionInfo` carries `program`; `Event::Running` added
-pub const PROTOCOL_VERSION: u32 = 2;
+/// * 3 — `Request::StartContainer` and `Event::ContainerStopped` added
+pub const PROTOCOL_VERSION: u32 = 3;
 
 /// Frames larger than this are refused. Nothing legitimate approaches it, and
 /// the length prefix arrives from another process.
@@ -124,6 +125,11 @@ pub enum Request {
     /// Asks what a new session could connect to: ssh hosts from the user's
     /// configuration, and containers from whichever runtimes are installed.
     Discover,
+    /// Brings a container session's container up, once, without changing what
+    /// the session is configured to do.
+    StartContainer {
+        id: String,
+    },
 }
 
 /// Agent to window.
@@ -169,6 +175,14 @@ pub enum Event {
     Discovered {
         hosts: Vec<String>,
         containers: Vec<ContainerSummary>,
+    },
+    /// A container session was asked to start, its container is not running, and
+    /// it is not configured to start it. Said separately from an error so a
+    /// window can offer to start it rather than only complain.
+    ContainerStopped {
+        id: String,
+        name: String,
+        runtime: String,
     },
 }
 
@@ -324,6 +338,18 @@ mod tests {
         let decoded: Option<Event> = decode(&mut buffer).expect("decodes");
 
         assert_eq!(decoded, Some(event));
+    }
+
+    #[test]
+    fn a_stopped_container_survives_a_round_trip() {
+        let event = Event::ContainerStopped {
+            id: "abc".to_owned(),
+            name: "api".to_owned(),
+            runtime: "podman".to_owned(),
+        };
+
+        let mut buffer = encode(&event).expect("encodes");
+        assert_eq!(decode::<Event>(&mut buffer).expect("decodes"), Some(event));
     }
 
     #[test]

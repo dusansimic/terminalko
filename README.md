@@ -45,7 +45,8 @@ running asks first, a session that ends unwatched raises a notification, and
 `Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
 
 Remaining work is tracked as issues: drag-reorder in the sidebar, export/import
-of the session tree, i18n, and background transparency.
+of the session tree, i18n, and background transparency. Packaging beyond
+`meson install` — an rpm spec and a Flatpak manifest — is still to come.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the

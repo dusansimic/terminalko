@@ -254,6 +254,19 @@ pub fn uses_local_working_directory(launch: &Launch) -> bool {
     matches!(launch, Launch::Local { .. } | Launch::Root { .. })
 }
 
+/// The container a session enters, when it is a container session.
+#[must_use]
+pub fn container_of(launch: &Launch) -> Option<(ContainerRuntime, &str, bool)> {
+    match launch {
+        Launch::Container {
+            runtime,
+            name,
+            autostart,
+        } => Some((*runtime, name.as_str(), *autostart)),
+        _ => None,
+    }
+}
+
 /// The command that brings a stopped container up, if the runtime has one.
 #[must_use]
 pub fn start_container_command(launch: &Launch) -> Option<Vec<String>> {
@@ -575,6 +588,21 @@ mod tests {
             name: "c".to_owned(),
             autostart: false
         }));
+    }
+
+    #[test]
+    fn a_container_session_says_which_container_it_enters() {
+        let launch = Launch::Container {
+            runtime: ContainerRuntime::Toolbox,
+            name: "f44".to_owned(),
+            autostart: true,
+        };
+
+        assert_eq!(
+            container_of(&launch),
+            Some((ContainerRuntime::Toolbox, "f44", true))
+        );
+        assert!(container_of(&Launch::Local { login_shell: false }).is_none());
     }
 
     #[test]

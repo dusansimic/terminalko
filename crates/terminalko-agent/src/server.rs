@@ -20,6 +20,7 @@ use terminalko_proto::{ContainerSummary, Event, PROTOCOL_VERSION, Request, State
 
 use crate::agent::{AfterExit, Agent};
 use crate::client::write_all;
+use crate::launch::Launch;
 use crate::session::Spec;
 use crate::{fdpass, paths};
 
@@ -307,6 +308,25 @@ impl Server {
                     }
                 };
 
+                // A container that is not running, and was not asked to be
+                // started, is said separately: a window can then offer to start
+                // it instead of only reporting a failure.
+                if let Some((runtime, name, autostart)) = crate::launch::container_of(&spec.launch)
+                {
+                    if !autostart && !name.is_empty() && !container_is_running(runtime, name) {
+                        self.send(
+                            link,
+                            &Event::ContainerStopped {
+                                id: spec.id.clone(),
+                                name: name.to_owned(),
+                                runtime: runtime.nick().to_owned(),
+                            },
+                            None,
+                        );
+                        return;
+                    }
+                }
+
                 if let Err(error) = self.start_session(&spec) {
                     self.send(
                         link,
@@ -350,6 +370,45 @@ impl Server {
                     if let Err(error) = session.signal(rustix::process::Signal::HUP) {
                         glib::g_debug!("terminalko-agent", "stopping {id} failed: {error}");
                     }
+                }
+            }
+
+            Request::StartContainer { id } => {
+                let spec = {
+                    let inner = self.inner.borrow();
+                    Agent::spec_for(&inner.store, &id)
+                };
+
+                let Some(mut spec) = spec else {
+                    self.send(
+                        link,
+                        &Event::Error {
+                            id: Some(id),
+                            message: "no such session".to_owned(),
+                        },
+                        None,
+                    );
+                    return;
+                };
+
+                // Once, for this attempt only: what the session is configured to
+                // do is not changed by asking.
+                if let Launch::Container {
+                    ref mut autostart, ..
+                } = spec.launch
+                {
+                    *autostart = true;
+                }
+
+                if let Err(error) = crate::session::Session::start_container(&spec) {
+                    self.send(
+                        link,
+                        &Event::Error {
+                            id: Some(spec.id.clone()),
+                            message: error.to_string(),
+                        },
+                        None,
+                    );
                 }
             }
 
@@ -682,6 +741,11 @@ impl Server {
             }
         }
     }
+}
+
+/// Whether a container is running, as its runtime reports it.
+fn container_is_running(runtime: terminalko_config::ContainerRuntime, name: &str) -> bool {
+    crate::discover::treat_as_running(&crate::discover::containers_for(runtime), name)
 }
 
 /// Turns a wait status into the code a window should see. A signalled child

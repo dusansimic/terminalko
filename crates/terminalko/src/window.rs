@@ -886,6 +886,19 @@ impl TkWindow {
                 }
             }
 
+            Event::ContainerStopped { id, name, runtime } => {
+                // A toast with a button, rather than an error: the obvious next
+                // step is to start the container, and the user should not have to
+                // find a setting to do it.
+                let toast = adw::Toast::new(&format!("{name} is not running ({runtime})"));
+                toast.set_button_label(Some("Start"));
+                toast.set_action_name(Some("win.container-start"));
+                toast.set_action_target_value(Some(&id.to_variant()));
+                toast.set_timeout(0);
+
+                self.imp().toasts.add_toast(toast);
+            }
+
             Event::Discovered { hosts, containers } => {
                 *self.imp().hosts.borrow_mut() = hosts;
                 *self.imp().containers.borrow_mut() = containers
@@ -1052,6 +1065,14 @@ impl TkWindow {
                 .build(),
             // Named variants skip the dialog. They exist for scripting and for
             // the smoke test, and are what a future `terminalkoctl` will drive.
+            gio::ActionEntry::builder("container-start")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(id) = parameter.and_then(glib::Variant::str) {
+                        window.start_container_then_session(id);
+                    }
+                })
+                .build(),
             gio::ActionEntry::builder("session-new-ssh")
                 .parameter_type(Some(glib::VariantTy::STRING))
                 .activate(|window: &Self, _, parameter| {
@@ -1290,6 +1311,32 @@ impl TkWindow {
             .map(|folder| folder.id().to_owned());
 
         self.store().create_session(folder.as_deref(), name)
+    }
+
+    /// Brings a session's container up, then opens the session.
+    ///
+    /// The container is started for this attempt only; what the session is
+    /// configured to do is left alone, because starting something once is not the
+    /// same as asking for it every time.
+    fn start_container_then_session(&self, id: &str) {
+        self.request(&Request::StartContainer { id: id.to_owned() });
+
+        let (columns, rows) = self
+            .imp()
+            .pages
+            .borrow()
+            .get(id)
+            .map_or((80, 24), TkPage::terminal_size);
+
+        self.request(&Request::Start {
+            id: id.to_owned(),
+            spec: None,
+        });
+        self.request(&Request::Attach {
+            id: id.to_owned(),
+            columns,
+            rows,
+        });
     }
 
     fn create_ssh_session(&self, host: &str) {
