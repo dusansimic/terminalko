@@ -63,6 +63,8 @@ session agent, session types, preferences.
 | `Alt+Up` / `Alt+Down` | previous / next session |
 | `F9` | show or hide the sidebar |
 | `Ctrl+Shift+P` / `O` | find a session, show all sessions |
+| `F11` | fullscreen |
+| `Ctrl+Shift+?` | keyboard shortcuts |
 | `Ctrl`-click | open the link under the pointer |
 
 ## Build dependencies (Fedora 44)

@@ -48,6 +48,18 @@ the template, so adding a palette needs no UI change.
 `cursor-shape`, `cursor-blink`, `scrollback-lines`, `audible-bell`,
 `visual-bell`, `paste-guard`, `agent-idle-timeout`.
 
+## The shortcuts window
+
+`Ctrl+Shift+?` shows `AdwShortcutsDialog` (libadwaita 1.8, which replaces the
+deprecated `GtkShortcutsWindow`). Its contents are built in code from one list in
+`crates/terminalko/src/shortcuts.rs` rather than a template, so a shortcut cannot
+be described there differently from how it is bound.
+
+Only keyboard shortcuts belong in it: `GtkShortcutLabel` cannot render a pointer
+gesture, and handing it something like `<Control>Button1` makes it complain —
+fatally, under `G_DEBUG=fatal-warnings`. A test parses every accelerator in the
+list with `gtk_accelerator_parse` to catch exactly that.
+
 ## References
 
 * <https://gnome.pages.gitlab.gnome.org/libadwaita/doc/1-latest/class.PreferencesDialog.html>

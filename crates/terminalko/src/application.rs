@@ -83,6 +83,11 @@ impl TkApplication {
             gio::ActionEntry::builder("preferences")
                 .activate(|app: &Self, _, _| app.show_preferences())
                 .build(),
+            gio::ActionEntry::builder("shortcuts")
+                .activate(|app: &Self, _, _| {
+                    crate::shortcuts::dialog().present(app.active_window().as_ref());
+                })
+                .build(),
             gio::ActionEntry::builder("about")
                 .activate(|app: &Self, _, _| app.show_about())
                 .build(),
@@ -97,6 +102,7 @@ impl TkApplication {
             ("app.new-window", &["<Control><Shift>n"][..]),
             ("app.quit", &["<Control><Shift>q"][..]),
             ("app.preferences", &["<Control>comma"][..]),
+            ("app.shortcuts", &["<Control><Shift>question"][..]),
             ("win.copy", &["<Control><Shift>c"][..]),
             ("win.paste", &["<Control><Shift>v"][..]),
             ("win.select-all", &["<Control><Shift>a"][..]),
@@ -105,6 +111,7 @@ impl TkApplication {
             ("win.session-new", &["<Control><Shift>t"][..]),
             ("win.folder-new", &["<Control><Shift>d"][..]),
             ("win.toggle-sidebar", &["F9"][..]),
+            ("win.fullscreen", &["F11"][..]),
             ("win.session-edit", &["<Control><Shift>comma"][..]),
             ("win.session-find", &["<Control><Shift>p"][..]),
             ("win.session-overview", &["<Control><Shift>o"][..]),

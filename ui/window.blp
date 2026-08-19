@@ -55,7 +55,7 @@ template $TkWindow: Adw.ApplicationWindow {
         view: tab_view;
         enable-new-tab: false;
 
-        child: Adw.ToolbarView {
+        child: Adw.ToolbarView content_bars {
           [top]
           Adw.HeaderBar {
             [start]
@@ -130,6 +130,11 @@ menu primary_menu {
     item {
       label: _("_Preferences");
       action: "app.preferences";
+    }
+
+    item {
+      label: _("_Keyboard Shortcuts");
+      action: "app.shortcuts";
     }
 
     item {

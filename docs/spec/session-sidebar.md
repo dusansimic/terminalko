@@ -18,6 +18,8 @@ offers Open, Close, Rename…, Set Colour, Move Up, Move Down and Delete….
 | `F9` | show or hide the sidebar |
 | `Ctrl+Shift+P` | find a session by name |
 | `Ctrl+Shift+O` | show every open session at once |
+| `F11` | fullscreen, with the header bar revealed at the top edge |
+| `Ctrl+Shift+?` | keyboard shortcuts |
 
 The window remembers which session was selected and reopens it next time.
 
@@ -90,6 +92,15 @@ on the session bus can show them.
 case-insensitively. `Escape` clears the filter and returns focus to the terminal.
 The filter is `AdwSidebar`'s own, so it hides rows without disturbing the model
 or the selection.
+
+## Fullscreen
+
+`F11` fullscreens the window and takes the header bar away with it: a terminal
+using the whole screen should not spend part of it on a header. Moving the pointer
+to within four pixels of the top edge brings it back, and it goes again once the
+pointer is more than forty-eight pixels down — far enough that using the header
+bar does not dismiss it. Leaving fullscreen always restores it, whatever the
+pointer was doing.
 
 ## Seeing everything at once
 

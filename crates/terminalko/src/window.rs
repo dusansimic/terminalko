@@ -40,6 +40,8 @@ mod imp {
         #[template_child]
         pub overview: TemplateChild<adw::TabOverview>,
         #[template_child]
+        pub content_bars: TemplateChild<adw::ToolbarView>,
+        #[template_child]
         pub window_title: TemplateChild<adw::WindowTitle>,
         #[template_child]
         pub new_button: TemplateChild<gtk::MenuButton>,
@@ -101,6 +103,7 @@ mod imp {
             obj.setup_sidebar();
             obj.setup_tab_view();
             obj.setup_agent();
+            obj.setup_fullscreen();
             obj.restore_window_state();
             obj.load_sessions();
         }
@@ -1122,6 +1125,15 @@ impl TkWindow {
                     }
                 })
                 .build(),
+            gio::ActionEntry::builder("fullscreen")
+                .activate(|window: &Self, _, _| {
+                    if window.is_fullscreen() {
+                        window.unfullscreen();
+                    } else {
+                        window.fullscreen();
+                    }
+                })
+                .build(),
             gio::ActionEntry::builder("session-overview")
                 .activate(|window: &Self, _, _| {
                     let overview = &window.imp().overview;
@@ -1169,6 +1181,48 @@ impl TkWindow {
         let session = self.store().create_session(folder.as_deref(), name);
         self.rebuild_sidebar();
         self.open_session(session.id());
+    }
+
+    /// In fullscreen the header bar goes away, and comes back when the pointer
+    /// reaches the top edge.
+    ///
+    /// A terminal in fullscreen is being used for its whole screen; a header bar
+    /// sitting there is a waste of it. Hiding it outright would strand anyone who
+    /// needs the menu, so the top few pixels bring it back.
+    fn setup_fullscreen(&self) {
+        /// How close to the top edge counts as asking for the header bar.
+        const REVEAL_WITHIN: f64 = 4.0;
+        /// How far away the pointer must move for it to go again, so that using
+        /// the header bar itself does not dismiss it.
+        const HIDE_BEYOND: f64 = 48.0;
+
+        let motion = gtk::EventControllerMotion::new();
+        motion.connect_motion(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_, _x, y| {
+                if !window.is_fullscreen() {
+                    return;
+                }
+
+                let bars = &window.imp().content_bars;
+                if y <= REVEAL_WITHIN {
+                    bars.set_reveal_top_bars(true);
+                } else if y > HIDE_BEYOND {
+                    bars.set_reveal_top_bars(false);
+                }
+            }
+        ));
+        self.add_controller(motion);
+
+        self.connect_fullscreened_notify(|window| {
+            let fullscreen = window.is_fullscreen();
+            let bars = &window.imp().content_bars;
+
+            // Leaving fullscreen must always give the header bar back, whatever
+            // the pointer was doing when it happened.
+            bars.set_reveal_top_bars(!fullscreen);
+        });
     }
 
     /// Rebuilds the New menu around what the agent found.

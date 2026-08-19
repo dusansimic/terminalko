@@ -8,6 +8,7 @@ mod matcher;
 mod page;
 mod palette;
 mod preferences;
+mod shortcuts;
 mod terminal;
 mod window;
 

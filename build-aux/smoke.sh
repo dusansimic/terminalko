@@ -29,13 +29,18 @@ if [ ! -f "$schema_dir/gschemas.compiled" ]; then
   exit 1
 fi
 config_dir="$(mktemp -d)"
+# Every step here has to succeed even when there is nothing to do: under `set -e`
+# a failed `kill` would abort the function, leave the temporary directory behind,
+# and make the trap's status the script's — which looked like a test failure with
+# every check passing.
 cleanup() {
-  [ -n "${app:-}" ] && kill "$app" 2>/dev/null
-  [ -n "${agent:-}" ] && kill "$agent" 2>/dev/null
-  rm -rf "$config_dir"
-  # Some shells take the trap's last status as the script's, and killing a
-  # process that has already gone is not a failure of this test.
-  true
+  if [ -n "${app:-}" ]; then
+    kill "$app" 2>/dev/null || true
+  fi
+  if [ -n "${agent:-}" ]; then
+    kill "$agent" 2>/dev/null || true
+  fi
+  rm -rf "$config_dir" || true
 }
 trap cleanup EXIT
 
@@ -57,6 +62,11 @@ export GSETTINGS_BACKEND=keyfile
 # A private bus has no accessibility bus, and GTK warns when it cannot reach
 # one, which G_DEBUG=fatal-warnings would turn into an abort.
 export GTK_A11Y=none
+# GDK's Vulkan renderer reports VK_SUBOPTIMAL_KHR as a warning while a surface is
+# being resized — going fullscreen, for instance — and fatal-warnings turns that
+# into an abort. This test is about warnings from Terminalko, not from a driver
+# telling GTK its swapchain could be better, so it renders with cairo.
+export GSK_RENDERER=cairo
 
 bus=me.dusansimic.terminalko.Devel
 failures=0
@@ -146,6 +156,18 @@ echo "ok: session-edit"
 
 activate session-find
 echo "ok: session-find"
+
+# Fullscreen twice, so the hover-reveal wiring is exercised both ways.
+activate fullscreen
+sleep 0.3
+activate fullscreen
+echo "ok: fullscreen"
+
+# The shortcuts window is built in code, so a mistake there shows up here.
+gdbus call --session --dest "$bus" --object-path /me/dusansimic/terminalko/Devel \
+  --method org.gtk.Actions.Activate "shortcuts" "[]" "{}" >/dev/null
+close_dialog
+echo "ok: shortcuts"
 
 # Opening the overview and closing it again: a broken template would fail here.
 activate session-overview
