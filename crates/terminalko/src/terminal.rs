@@ -4,13 +4,18 @@
 //! the PTY and this widget attaches to a foreign fd instead; the settings
 //! handling below is unaffected by that change.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use adw::prelude::*;
-use gtk::glib;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
+use gtk::{gdk, gio, glib};
 use terminalko_config::{CursorBlink, CursorShape, Settings, Theme};
 use vte4::prelude::*;
 
+use crate::matcher::{self, MatchKind};
 use crate::palette;
+use crate::shell;
 
 /// Characters treated as part of a word when double-clicking, so that paths,
 /// URLs and flags select in one go.
@@ -32,6 +37,10 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct TkTerminal {
         pub settings: Settings,
+        /// Which kind of link each VTE match tag corresponds to.
+        pub match_kinds: RefCell<HashMap<i32, MatchKind>>,
+        /// Built on first use, then reused with a fresh model each time.
+        pub context_menu: RefCell<Option<gtk::PopoverMenu>>,
     }
 
     #[glib::object_subclass]
@@ -45,6 +54,14 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.obj().setup();
+        }
+
+        fn dispose(&self) {
+            // GTK4 requires widgets to unparent their children before being
+            // finalised, and a popover is a child even while hidden.
+            if let Some(menu) = self.context_menu.take() {
+                menu.unparent();
+            }
         }
     }
 
@@ -83,6 +100,11 @@ impl TkTerminal {
         self.set_bold_is_bright(true);
         self.set_word_char_exceptions(WORD_CHAR_EXCEPTIONS);
 
+        self.search_set_wrap_around(true);
+
+        self.install_matchers();
+        self.install_gestures();
+        self.install_drop_target();
         self.apply_settings();
 
         // The desktop light/dark preference feeds the `auto` theme.
@@ -147,27 +169,231 @@ impl TkTerminal {
         self.set_color_cursor(Some(&scheme.cursor));
     }
 
+    /// Teaches VTE to recognise links, and to show a pointer cursor over them.
+    fn install_matchers(&self) {
+        match matcher::compile() {
+            Ok(matchers) => {
+                let mut kinds = self.imp().match_kinds.borrow_mut();
+                for (kind, regex) in matchers {
+                    let tag = self.match_add_regex(&regex, matcher::MATCH_FLAGS);
+                    self.match_set_cursor_name(tag, "pointer");
+                    kinds.insert(tag, kind);
+                }
+            }
+            Err(error) => {
+                glib::g_warning!("terminalko", "link patterns did not compile: {error}");
+            }
+        }
+    }
+
+    /// The link at a widget position, if any, as an openable URI.
+    #[must_use]
+    pub fn link_at(&self, x: f64, y: f64) -> Option<String> {
+        // An OSC 8 hyperlink wins over a pattern match: the program said
+        // explicitly what it meant, so guessing would only get in the way.
+        if let Some(uri) = self.check_hyperlink_at(x, y) {
+            return Some(uri.to_string());
+        }
+
+        let (text, tag) = self.check_match_at(x, y);
+        let text = text?;
+        let kind = *self.imp().match_kinds.borrow().get(&tag)?;
+        Some(kind.to_uri(&text))
+    }
+
+    /// vte4 0.10 does not bind VTE's `setup-context-menu` signal (its
+    /// `VteEventContext` argument is unsupported by the bindings), so the menu
+    /// is driven from our own gesture instead.
+    fn install_gestures(&self) {
+        let secondary = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_SECONDARY)
+            .build();
+        secondary.connect_pressed(glib::clone!(
+            #[weak(rename_to = terminal)]
+            self,
+            move |gesture, _, x, y| {
+                gesture.set_state(gtk::EventSequenceState::Claimed);
+                terminal.show_context_menu(x, y);
+            }
+        ));
+        self.add_controller(secondary);
+
+        // Ctrl+click opens links. Plain click must not: a stray click in output
+        // full of URLs should never launch a browser.
+        let primary = gtk::GestureClick::builder()
+            .button(gdk::BUTTON_PRIMARY)
+            .build();
+        primary.connect_released(glib::clone!(
+            #[weak(rename_to = terminal)]
+            self,
+            move |gesture, _, x, y| {
+                if !gesture
+                    .current_event_state()
+                    .contains(gdk::ModifierType::CONTROL_MASK)
+                {
+                    return;
+                }
+                if let Some(uri) = terminal.link_at(x, y) {
+                    gesture.set_state(gtk::EventSequenceState::Claimed);
+                    let _ = terminal.activate_action("win.open-link", Some(&uri.to_variant()));
+                }
+            }
+        ));
+        self.add_controller(primary);
+    }
+
+    fn show_context_menu(&self, x: f64, y: f64) {
+        let model = self.context_menu_model(self.link_at(x, y).as_deref());
+
+        let existing = self.imp().context_menu.borrow().clone();
+        let menu = match existing {
+            Some(menu) => {
+                menu.set_menu_model(Some(&model));
+                menu
+            }
+            None => {
+                let menu = gtk::PopoverMenu::from_model(Some(&model));
+                menu.set_parent(self);
+                menu.set_has_arrow(false);
+                menu.set_halign(gtk::Align::Start);
+                *self.imp().context_menu.borrow_mut() = Some(menu.clone());
+                menu
+            }
+        };
+
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "widget coordinates are small positive values"
+        )]
+        let position = gdk::Rectangle::new(x as i32, y as i32, 1, 1);
+        menu.set_pointing_to(Some(&position));
+        menu.popup();
+    }
+
+    /// The link section only appears when there is a link under the pointer.
+    fn context_menu_model(&self, link: Option<&str>) -> gio::Menu {
+        let menu = gio::Menu::new();
+
+        if let Some(link) = link {
+            let section = gio::Menu::new();
+
+            let open = gio::MenuItem::new(Some("_Open Link"), None);
+            open.set_action_and_target_value(Some("win.open-link"), Some(&link.to_variant()));
+            section.append_item(&open);
+
+            let copy = gio::MenuItem::new(Some("Copy _Link"), None);
+            copy.set_action_and_target_value(Some("win.copy-link"), Some(&link.to_variant()));
+            section.append_item(&copy);
+
+            menu.append_section(None, &section);
+        }
+
+        let section = gio::Menu::new();
+        section.append(Some("_Copy"), Some("win.copy"));
+        section.append(Some("_Paste"), Some("win.paste"));
+        section.append(Some("Select _All"), Some("win.select-all"));
+        menu.append_section(None, &section);
+
+        menu
+    }
+
+    /// Points the search at a literal term. An empty term clears it.
+    pub fn find(&self, text: &str) {
+        if text.is_empty() {
+            self.search_set_regex(None, 0);
+            return;
+        }
+
+        match matcher::compile_search(text) {
+            Ok(regex) => self.search_set_regex(Some(&regex), 0),
+            Err(error) => glib::g_warning!("terminalko", "search term rejected: {error}"),
+        }
+    }
+
+    pub fn find_next(&self) {
+        self.search_find_next();
+    }
+
+    pub fn find_previous(&self) {
+        self.search_find_previous();
+    }
+
+    /// Types text into the session, as if the user had entered it.
+    pub fn insert_text(&self, text: &str) {
+        self.feed_child(text.as_bytes());
+    }
+
+    /// Dropped files are typed as shell-quoted paths; dropped text is typed
+    /// verbatim.
+    fn install_drop_target(&self) {
+        let target = gtk::DropTarget::new(glib::Type::INVALID, gdk::DragAction::COPY);
+        target.set_types(&[
+            gdk::FileList::static_type(),
+            gio::File::static_type(),
+            glib::Type::STRING,
+        ]);
+
+        target.connect_drop(glib::clone!(
+            #[weak(rename_to = terminal)]
+            self,
+            #[upgrade_or]
+            false,
+            move |_, value, _, _| terminal.accept_drop(value)
+        ));
+
+        self.add_controller(target);
+    }
+
+    fn accept_drop(&self, value: &glib::Value) -> bool {
+        if let Ok(files) = value.get::<gdk::FileList>() {
+            let paths: Vec<String> = files
+                .files()
+                .iter()
+                .map(|file| match file.path() {
+                    Some(path) => path.to_string_lossy().into_owned(),
+                    // A file with no local path (a remote URI) is still useful
+                    // as text.
+                    None => file.uri().to_string(),
+                })
+                .collect();
+
+            if paths.is_empty() {
+                return false;
+            }
+
+            self.insert_text(&shell::quote_all(paths.iter().map(String::as_str)));
+            return true;
+        }
+
+        if let Ok(file) = value.get::<gio::File>() {
+            let text = match file.path() {
+                Some(path) => path.to_string_lossy().into_owned(),
+                None => file.uri().to_string(),
+            };
+            self.insert_text(&shell::quote(&text));
+            return true;
+        }
+
+        if let Ok(text) = value.get::<String>() {
+            self.insert_text(&text);
+            return true;
+        }
+
+        false
+    }
+
     /// Steps up the zoom ladder. Font scale is a global preference for now, so
     /// this zooms every terminal; per-session overrides arrive with the session
     /// model.
     pub fn zoom_in(&self) {
-        let current = self.settings().font_scale();
-        if let Some(next) = ZOOM_STEPS
-            .iter()
-            .find(|step| **step > current + f64::EPSILON)
-        {
-            self.settings().set_font_scale(*next);
+        if let Some(next) = step_above(self.settings().font_scale()) {
+            self.settings().set_font_scale(next);
         }
     }
 
     pub fn zoom_out(&self) {
-        let current = self.settings().font_scale();
-        if let Some(previous) = ZOOM_STEPS
-            .iter()
-            .rev()
-            .find(|step| **step < current - f64::EPSILON)
-        {
-            self.settings().set_font_scale(*previous);
+        if let Some(previous) = step_below(self.settings().font_scale()) {
+            self.settings().set_font_scale(previous);
         }
     }
 
@@ -191,7 +417,7 @@ impl TkTerminal {
             glib::SpawnFlags::DEFAULT,
             || {},
             -1,
-            None::<&gtk::gio::Cancellable>,
+            None::<&gio::Cancellable>,
             glib::clone!(
                 #[weak(rename_to = terminal)]
                 self,
@@ -243,4 +469,66 @@ fn spawn_environment() -> Vec<String> {
         .into_iter()
         .map(|(key, value)| format!("{key}={value}"))
         .collect()
+}
+
+/// Next zoom level above `current`, if there is one.
+fn step_above(current: f64) -> Option<f64> {
+    ZOOM_STEPS
+        .iter()
+        .copied()
+        .find(|step| *step > current + f64::EPSILON)
+}
+
+/// Next zoom level below `current`, if there is one.
+fn step_below(current: f64) -> Option<f64> {
+    ZOOM_STEPS
+        .iter()
+        .rev()
+        .copied()
+        .find(|step| *step < current - f64::EPSILON)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zooming_in_takes_one_step() {
+        assert_eq!(step_above(1.0), Some(1.1));
+        assert_eq!(step_above(1.1), Some(1.2));
+    }
+
+    #[test]
+    fn zooming_out_takes_one_step() {
+        assert_eq!(step_below(1.2), Some(1.1));
+        assert_eq!(step_below(1.0), Some(0.9));
+    }
+
+    #[test]
+    fn the_ladder_is_reversible() {
+        let start = 1.0;
+        let up = step_above(start).expect("a step above 1.0 exists");
+        assert_eq!(step_below(up), Some(start));
+    }
+
+    #[test]
+    fn the_ends_of_the_ladder_hold() {
+        let first = ZOOM_STEPS[0];
+        let last = ZOOM_STEPS[ZOOM_STEPS.len() - 1];
+        assert_eq!(step_below(first), None);
+        assert_eq!(step_above(last), None);
+    }
+
+    /// A value from a hand-edited setting must still land on the ladder.
+    #[test]
+    fn off_ladder_values_snap_to_a_neighbour() {
+        assert_eq!(step_above(1.05), Some(1.1));
+        assert_eq!(step_below(1.05), Some(1.0));
+    }
+
+    #[test]
+    fn the_ladder_is_sorted_and_contains_the_default() {
+        assert!(ZOOM_STEPS.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(ZOOM_STEPS.contains(&ZOOM_DEFAULT));
+    }
 }

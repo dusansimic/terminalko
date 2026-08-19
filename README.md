@@ -9,12 +9,23 @@ Built on [VTE](https://gitlab.gnome.org/GNOME/vte) with GTK 4 and libadwaita.
 
 ## Status
 
-**M1 in progress.** One terminal in a GTK4 window: spawns your shell, tracks the
-title via VTE termprops, copy/paste/select-all, geometry saved to GSettings, four
-colour palettes with day/night schemes that follow the desktop preference, and
-zoom. The session sidebar, the session agent and persistence land in M2–M3.
+**M1 in progress.** A working single terminal: spawns your shell, tracks the
+title via VTE termprops, copy/paste/select-all, saved geometry, four colour
+palettes with day/night schemes following the desktop preference, zoom, link
+recognition with a context menu, output search, a paste guard, and drag-and-drop
+of files and text. The session sidebar, the session agent and persistence land in
+M2–M3.
 
-Implemented so far, per `docs/spec/`: colour palettes, font and zoom.
+Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
+hyperlinks, search/paste/drop.
+
+| Keys | |
+|---|---|
+| `Ctrl+Shift+C` / `V` / `A` | copy, paste, select all |
+| `Ctrl+Shift+F` | find in output (`Ctrl+Shift+G` / `H` for next / previous) |
+| `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
+| `Ctrl+Shift+N` / `W` | new window, close window |
+| `Ctrl`-click | open the link under the pointer |
 
 ## Build dependencies (Fedora 44)
 
@@ -47,6 +58,14 @@ independent.
 mprocs
 ```
 
+`build-aux/smoke.sh` runs the app on a private D-Bus session with a throwaway
+settings backend, drives its actions over `org.gtk.Actions`, and fails if
+anything warns. It needs a display, so it is separate from `ci.sh`:
+
+```sh
+./build-aux/smoke.sh
+```
+
 ## Installing
 
 ```sh
@@ -66,7 +85,7 @@ meson install -C build
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
 | `data/` | GSettings schema, desktop entry, AppStream metainfo, icons |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
-| `build-aux/` | `cargo-build.sh` (meson glue), `ci.sh` |
+| `build-aux/` | `cargo-build.sh` (meson glue), `ci.sh`, `smoke.sh` |
 
 ## Configuration
 

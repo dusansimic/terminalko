@@ -167,6 +167,12 @@ impl Settings {
         }
     }
 
+    /// Whether to confirm pastes that could run more than one command.
+    #[must_use]
+    pub fn paste_guard(&self) -> bool {
+        self.0.boolean("paste-guard")
+    }
+
     #[must_use]
     pub fn window_state(&self) -> WindowState {
         WindowState {

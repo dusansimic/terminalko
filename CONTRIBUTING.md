@@ -38,3 +38,13 @@ and one that cannot be shipped.
 
 Runs `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test`, and a
 release build.
+
+With a display available, also run the smoke test, which exercises the real
+application rather than only its units:
+
+    ./build-aux/smoke.sh
+
+It uses `GSETTINGS_BACKEND=keyfile` and a temporary `XDG_CONFIG_HOME`. Do not
+be tempted to isolate settings with `XDG_CONFIG_HOME` alone: dconf proxies
+writes to a session service with its own environment, so writes would land in
+your real database while reads came from the temporary one.

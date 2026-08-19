@@ -22,6 +22,36 @@ template $TkWindow: Adw.ApplicationWindow {
       }
     }
 
+    [top]
+    SearchBar search_bar {
+      show-close-button: true;
+
+      child: Adw.Clamp {
+        maximum-size: 560;
+
+        child: Box {
+          spacing: 6;
+
+          SearchEntry search_entry {
+            hexpand: true;
+            placeholder-text: _("Find in output");
+          }
+
+          Button {
+            icon-name: "go-up-symbolic";
+            tooltip-text: _("Find Previous");
+            action-name: "win.search-previous";
+          }
+
+          Button {
+            icon-name: "go-down-symbolic";
+            tooltip-text: _("Find Next");
+            action-name: "win.search-next";
+          }
+        };
+      };
+    }
+
     content: ScrolledWindow {
       hscrollbar-policy: never;
 
@@ -38,6 +68,13 @@ menu primary_menu {
     item {
       label: _("_New Window");
       action: "app.new-window";
+    }
+  }
+
+  section {
+    item {
+      label: _("_Find…");
+      action: "win.search";
     }
   }
 

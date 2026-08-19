@@ -1,7 +1,9 @@
 //! Terminalko — a terminal emulator organised around sessions.
 
 mod application;
+mod matcher;
 mod palette;
+mod shell;
 mod terminal;
 mod window;
 

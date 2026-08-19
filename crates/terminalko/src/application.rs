@@ -87,6 +87,9 @@ impl TkApplication {
             ("win.paste", &["<Control><Shift>v"][..]),
             ("win.select-all", &["<Control><Shift>a"][..]),
             ("win.close", &["<Control><Shift>w"][..]),
+            ("win.search", &["<Control><Shift>f"][..]),
+            ("win.search-next", &["<Control><Shift>g"][..]),
+            ("win.search-previous", &["<Control><Shift>h"][..]),
             // Keypad and both plus spellings, as terminals traditionally accept.
             (
                 "win.zoom-in",
