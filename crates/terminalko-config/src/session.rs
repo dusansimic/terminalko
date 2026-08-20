@@ -1199,6 +1199,37 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn moving_a_session_out_of_every_folder_makes_it_scratch() {
+        with_store(|store| {
+            let folder = store.create_folder("Work");
+            let session = store.create_session(Some(folder.id()), "notes");
+
+            store.move_session(session.id(), None, 0);
+
+            assert!(folder.session_ids().is_empty());
+            assert!(store.folder_of(session.id()).is_none());
+            let layout = store.layout();
+            assert_eq!(layout.scratch.len(), 1);
+            assert_eq!(layout.scratch[0].id(), session.id());
+        });
+    }
+
+    /// An empty folder is a folder. The sidebar draws it with a placeholder row,
+    /// which it can only do if the model still reports it.
+    #[test]
+    fn an_empty_folder_stays_in_the_layout() {
+        with_store(|store| {
+            let folder = store.create_folder("Work");
+
+            let layout = store.layout();
+            assert_eq!(layout.folders.len(), 1);
+            assert_eq!(layout.folders[0].0.id(), folder.id());
+            assert!(layout.folders[0].1.is_empty());
+            assert!(store.tidy().is_clean());
+        });
+    }
+
+    #[test]
     fn shifting_moves_within_the_list_and_stops_at_the_ends() {
         with_store(|store| {
             let folder = store.create_folder("Work");

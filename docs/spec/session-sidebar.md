@@ -7,7 +7,14 @@ Each row shows the session's name, an icon for its type, and a dot that is
 filled when the session is running and tinted with its accent colour.
 
 Clicking a row opens that session, starting it if it is not running. Right-click
-offers Open, Close, Rename…, Set Colour, Move Up, Move Down and Delete….
+offers Open, Close, Rename…, Settings…, Set Colour, Move to Folder, Move Up,
+Move Down and Delete…. Right-clicking a row inside a folder offers that folder's
+own commands as well: New Session Here, Rename Folder… and Delete Folder….
+
+**An empty folder shows one placeholder row**, reading *New Session*. Clicking it
+creates a session in that folder. It is not a session: it is skipped by
+`Ctrl+1`…`Ctrl+9`, by `Alt+Up`/`Alt+Down` and by the session search, and its
+context menu offers only the folder's commands.
 
 | Keys | |
 |---|---|
@@ -56,7 +63,22 @@ the window subtitle shows.
 the keystroke: it asks first, and creates nothing if cancelled. `F2` renames a
 session afterwards, which is the intended way to correct a generated name.
 `Ctrl+Shift+D` still asks for a folder's name — an auto-named empty folder would
-have no use.
+have no use. The folder it creates is empty, and stays visible and usable while
+it is: its placeholder row is both what makes the section drawable and the
+fastest way to put the first session in it.
+
+## Moving a session between folders
+
+*Move to Folder* on a session's context menu lists every folder plus *Scratch*,
+and moves the session to the end of what it joins — `Store::move_session`, which
+rewrites the two list keys concerned and nothing else. Membership is edited in
+one place, so the sidebar and the tree cannot disagree about where a session is.
+
+Deleting a folder asks what to do with the sessions in it: keep them, in which
+case they become unfiled and appear under *Scratch*, or delete them with the
+folder. The model does not guess, so neither does the dialog. An empty folder
+just asks for confirmation. Sessions deleted with their folder are closed first,
+exactly as deleting a session on its own does.
 
 ## Mechanism
 
@@ -154,6 +176,21 @@ put in a folder.
 * **The sidebar lists sessions, the tab view holds running ones.** The two are
   kept in step by a `syncing` flag, without which selecting in one would tell
   the other to select, which would tell the first again.
+* **An empty folder is drawn with a placeholder row.** `AdwSidebar` puts a
+  section's title on that section's *first row* — its item model is a flattened
+  list of every section's items, and the header is set on the row that starts a
+  new section. A section with no items contributes no rows, so its title is never
+  created and the folder is invisible. The placeholder gives the section a row to
+  hang its title on, and gives the folder something to click. The window keeps
+  the placeholder items so the session filter can tell them apart: an
+  `AdwSidebarItem` carries no payload, so identity is the only thing to go on.
+* **The placeholder stays sensitive.** `AdwSidebarItem:enabled` is bound to the
+  row's `sensitive`, and an insensitive row takes neither clicks nor
+  right-clicks — which would leave an empty folder with no context menu at all.
+* **A folder's commands live on its section's menu.** `AdwSidebarSection`
+  has its own `menu-model`, used in preference to the sidebar's for the rows in
+  it, so each folder's rows offer that folder's id without the window having to
+  work out which folder a right-click landed in.
 * **Rows are rebuilt, not updated.** `AdwSidebarItem` has no setters. With tens
   of sessions rebuilding is cheaper than the bookkeeping incremental updates
   would need, and it cannot drift from the model. Measured, on a release build:
@@ -181,6 +218,8 @@ put in a folder.
   selection, which is what makes right-clicking a different row do the obvious
   thing.
 * `Ctrl+9` with three sessions does nothing rather than complaining.
+* **Positions count sessions, not rows.** `Ctrl+2` opens the second session,
+  never a placeholder, and stepping with `Alt+Up`/`Alt+Down` walks sessions only.
 * **Drag-and-drop reordering is not implemented** — issue
   [#1](https://git.d4s4.xyz/dusan/terminalko/issues/1). `AdwSidebar` exposes drop
   signals but no per-row drag source, so dragging rows would mean replacing it
