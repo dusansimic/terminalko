@@ -10,6 +10,7 @@ another project's source.
 | `colour-palettes.md` | palettes, day and night schemes, transparency |
 | `font-and-zoom.md` | the font, and the zoom ladder |
 | `hyperlinks.md` | link matching, the terminal's context menu |
+| `scrolling.md` | who scrolls the terminal, trackpad and wheel, kinetic glide |
 | `search-paste-drop.md` | searching output, the paste guard, dropping files |
 | `session-model.md` | folders and sessions in GSettings, and self-repair |
 | `session-sidebar.md` | the sidebar, the bell, search, overview, fullscreen |
