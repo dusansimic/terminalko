@@ -33,7 +33,9 @@ rewriting one large blob on every keystroke.
 Three deliberate choices:
 
 * **Membership lives in exactly one place** — each folder's `sessions` list. A
-  session does not record its folder, so the two can never disagree.
+  session does not record its folder, so the two can never disagree. Moving a
+  session between folders rewrites the two lists concerned and touches nothing
+  else; the session's own keys are not involved.
 * **Order is the list order.** GSettings has no ordered map; reordering rewrites
   one list key.
 * **`sessions` at the top level is an index of everything that exists**, because
@@ -60,7 +62,10 @@ the agent to act on what it wrote must call `Store::flush()` in between. See
   the process died before the other one was.
 * `tidy()` is idempotent — running it on a healthy tree changes nothing.
 * Deleting a folder either keeps its sessions (as unfiled) or deletes them with
-  it. The caller decides; the model does not guess.
+  it. The caller decides; the model does not guess — the GUI asks.
+* **An empty folder is a folder.** It is kept in `folders` and reported by
+  `layout()` with an empty session list, and `tidy()` leaves it alone. The
+  sidebar draws it with a placeholder row; see `session-sidebar.md`.
 * A session with an empty name shows as *Untitled* rather than as a blank row.
 * A session's colour falls back to its folder's; an unfiled session simply has
   no accent.
