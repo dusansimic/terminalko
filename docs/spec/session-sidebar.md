@@ -156,7 +156,22 @@ put in a folder.
   the other to select, which would tell the first again.
 * **Rows are rebuilt, not updated.** `AdwSidebarItem` has no setters. With tens
   of sessions rebuilding is cheaper than the bookkeeping incremental updates
-  would need, and it cannot drift from the model.
+  would need, and it cannot drift from the model. Measured, on a release build:
+  3.5 ms for ten sessions, 5.3 ms for twenty, 13 ms for fifty, 47 ms for two
+  hundred and 153 ms for five hundred across twenty folders. Past about sixty
+  sessions one rebuild no longer fits in a 60 Hz frame, and at five hundred with
+  twenty of them running something whose foreground program keeps changing, the
+  sidebar rebuilds about seven times a second — a second of work for every second
+  there is, so the window stops drawing. Reproduce it with
+  `cargo run -p terminalko-config --example gen-tree`.
+* **Building the widgets is the whole cost, not reading the model.** Of those
+  153 ms, `Store::layout` and the per-row settings reads are 1.7 ms. Putting the
+  same five hundred sessions in one section instead of twenty halves the rest to
+  83 ms, so sections cost about as much as the rows in them, and the renderer
+  barely matters — cairo and the GL renderer are within 10% of each other. That is
+  what makes issue [#1](https://git.d4s4.xyz/dusan/terminalko/issues/1) the fix
+  rather than caching the model: a `GtkListView` builds widgets only for the rows
+  on screen and can update them in place.
 * **Selection survives a rebuild**: the selected session is found again by id,
   not by position.
 * `AdwSidebarItem` carries no payload, so a row is mapped back to its session by
