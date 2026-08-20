@@ -11,7 +11,9 @@ offers Open, Close, Rename…, Set Colour, Move Up, Move Down and Delete….
 
 | Keys | |
 |---|---|
-| `Ctrl+Shift+T` | new session, in the selected session's folder |
+| `Ctrl+Shift+T` | new session, named after the current directory, in the selected session's folder |
+| `Ctrl+Shift+Alt+T` | new session, asking for a name |
+| `F2` | rename the selected session |
 | `Ctrl+Shift+D` | new folder |
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
@@ -22,6 +24,39 @@ offers Open, Close, Rename…, Set Colour, Move Up, Move Down and Delete….
 | `Ctrl+Shift+?` | keyboard shortcuts |
 
 The window remembers which session was selected and reopens it next time.
+
+## Naming a new session
+
+`Ctrl+Shift+T` asks nothing: it creates a session, names it, and opens it. The
+name is the last component of the directory the session will start in —
+`terminalko`, `Downloads` — because that is the most useful thing a row can say
+about a session nobody has named.
+
+* **The home directory and `/` are not names.** `basename($HOME)` is only the
+  login name, and a sidebar full of `dusan` rows says nothing. Both fall back to
+  `Terminal`.
+* **A repeat gets a number**: `terminalko`, `terminalko 2`, `terminalko 3`. The
+  number is the lowest free one, not the number of sessions, so deleting one from
+  the middle refills the gap instead of handing out a name already in use.
+  User-typed names count as taken, like any other.
+* **The directory is inherited, not only borrowed.** The new session's `cwd` is
+  set to it, so the session starts where its name says it is. A session is a
+  name, a colour and a place; a name naming a place the session is not would be
+  a lie found later. It is editable in the session's settings like any other key.
+* **Only a local session lends its directory.** A path from an ssh or container
+  session names a directory on the other side of the connection, and a root
+  session's directory is not somewhere to drop a new session by default. Those,
+  and a shell that reports no directory through OSC 7, give `Terminal N` and no
+  `cwd`.
+
+The directory comes from what the shell reported through OSC 7 — the same value
+the window subtitle shows.
+
+`Ctrl+Shift+Alt+T` is the old behaviour, kept for when the name matters more than
+the keystroke: it asks first, and creates nothing if cancelled. `F2` renames a
+session afterwards, which is the intended way to correct a generated name.
+`Ctrl+Shift+D` still asks for a folder's name — an auto-named empty folder would
+have no use.
 
 ## Mechanism
 

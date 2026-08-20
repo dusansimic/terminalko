@@ -59,6 +59,8 @@ session agent, session types, preferences.
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
 | `Ctrl+Shift+N` / `W` | new window, close window |
 | `Ctrl+Shift+T` / `D` | new session, new folder |
+| `Ctrl+Shift+Alt+T` | new session, asking for a name |
+| `F2` | rename the selected session |
 | `Ctrl+Shift+,` / `Ctrl+,` | session settings, application preferences |
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |

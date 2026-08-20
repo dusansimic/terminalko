@@ -12,7 +12,9 @@ use std::os::fd::OwnedFd;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use terminalko_config::{ContainerRuntime, Session, SessionKind, Store, WindowState};
+use terminalko_config::{
+    ContainerRuntime, Session, SessionKind, Store, WindowState, default_session_name,
+};
 use terminalko_proto::{Event, Request, State};
 
 use crate::accent;
@@ -191,7 +193,10 @@ impl TkWindow {
         }
 
         if store.layout().is_empty() {
-            store.create_session(None, "Terminal");
+            // Through the same rule `Ctrl+Shift+T` uses, so the name a first run
+            // produces cannot drift from the name a new session gets. With no
+            // sessions and no directory to go by, that rule says `Terminal`.
+            store.create_session(None, &default_session_name(None, None, &[]));
         }
 
         self.rebuild_sidebar();
@@ -1167,6 +1172,9 @@ impl TkWindow {
             gio::ActionEntry::builder("session-new")
                 .activate(|window: &Self, _, _| window.new_session())
                 .build(),
+            gio::ActionEntry::builder("session-new-prompt")
+                .activate(|window: &Self, _, _| window.prompt_new_session())
+                .build(),
             gio::ActionEntry::builder("folder-new")
                 .activate(|window: &Self, _, _| window.new_folder())
                 .build(),
@@ -1364,6 +1372,7 @@ impl TkWindow {
 
         let first = gio::Menu::new();
         first.append(Some("New _Session"), Some("win.session-new"));
+        first.append(Some("New _Named Session…"), Some("win.session-new-prompt"));
         first.append(Some("New _Folder"), Some("win.folder-new"));
         menu.append_section(None, &first);
 
@@ -1472,7 +1481,56 @@ impl TkWindow {
         self.open_session(session.id());
     }
 
+    /// Creates a session and opens it, asking nothing.
+    ///
+    /// The name comes from the directory the session will start in, because a
+    /// dialog between the keystroke and the terminal is the thing this is meant
+    /// to remove. The name is not final: `F2` renames, and
+    /// `Ctrl+Shift+Alt+T` still asks up front for the times the name matters
+    /// more than the keystroke.
     fn new_session(&self) {
+        let cwd = self.inheritable_cwd();
+        let taken: Vec<String> = self
+            .store()
+            .layout()
+            .sessions()
+            .iter()
+            .map(Session::name)
+            .collect();
+        let home = glib::home_dir();
+        let name = default_session_name(cwd.as_deref(), home.to_str(), &taken);
+
+        // A new session joins the folder the selection is in, which is almost
+        // always what was meant. The directory is written before the session is
+        // opened, so it starts where its name says it is.
+        let session = self.add_session(&name);
+        if let Some(cwd) = &cwd {
+            session.set_cwd(Some(cwd));
+        }
+
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
+
+    /// Where a new session should start: where the selected session actually is.
+    ///
+    /// Only a **local** session lends its directory. A path reported by an ssh or
+    /// container session names a directory on the other side of the connection,
+    /// and dropping a new local session into a root session's directory is not
+    /// something to do by default. A shell that reports nothing through OSC 7
+    /// simply lends nothing.
+    fn inheritable_cwd(&self) -> Option<String> {
+        let id = self.selected_session_id()?;
+        if self.store().session(&id).kind() != SessionKind::Local {
+            return None;
+        }
+
+        self.selected_page()?.current_directory()
+    }
+
+    /// Creates a session under a name that was typed, the way `Ctrl+Shift+T` used
+    /// to before it stopped asking.
+    fn prompt_new_session(&self) {
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1481,8 +1539,6 @@ impl TkWindow {
                     return;
                 };
 
-                // A new session joins the folder the selection is in, which is
-                // almost always what was meant.
                 window.create_session(&name);
             }
         ));
