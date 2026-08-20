@@ -36,6 +36,9 @@ mod imp {
         /// would bring it back, so the page knows to take the new pty when it
         /// appears.
         pub awaiting_restart: Cell<bool>,
+        /// Whether this page has ever held a pty. A page that never has is a
+        /// start that failed, not a session to switch to.
+        pub ever_attached: Cell<bool>,
         /// CSS class currently applied, so it can be removed when the accent
         /// changes.
         pub accent_class: RefCell<Option<String>>,
@@ -148,7 +151,18 @@ impl TkPage {
     /// If VTE refuses the descriptor.
     pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
         self.imp().awaiting_restart.set(false);
+        self.imp().ever_attached.set(true);
         self.terminal().attach_pty(descriptor, replay)
+    }
+
+    /// Whether the page has held a pty at any point.
+    ///
+    /// False means the session never started: the terminal is empty apart from
+    /// whatever went wrong, and selecting the session again should try again
+    /// rather than bring this page back as it is.
+    #[must_use]
+    pub fn has_attached(&self) -> bool {
+        self.imp().ever_attached.get()
     }
 
     /// Notes that the session is being restarted, so the page should take the new

@@ -44,6 +44,13 @@ Three deliberate choices:
 Deleting resets every key of the instance (via `SettingsSchema::list_keys`), so
 nothing is left in the backend.
 
+**Writing is not the same as being readable elsewhere.** The dconf backend
+acknowledges a write in the process that made it and forwards it to
+`dconf-service`; another process reads the old value for about ten milliseconds
+afterwards. The agent reads this tree, so anything that writes here and then asks
+the agent to act on what it wrote must call `Store::flush()` in between. See
+[the session agent](session-agent.md).
+
 ## Edge cases
 
 * **A half-written tree is repaired, not deleted.** `tidy()` runs at startup: a
