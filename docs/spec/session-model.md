@@ -69,7 +69,10 @@ nothing is left in the backend.
 ## Everything persists
 
 Every session is in the configuration, including one created ad hoc with
-`Ctrl+Shift+T`; those simply belong to no folder and appear under *Scratch*.
+`Ctrl+Shift+T`; those simply belong to no folder and appear under *Scratch*. Such
+a session arrives already named and placed — after the directory it starts in,
+see `session-sidebar.md` — so *Untitled* is only reachable by clearing a name by
+hand.
 
 This is a deliberate departure from the original plan, which had scratch sessions
 exist only in the running window until explicitly saved. Persisting them is

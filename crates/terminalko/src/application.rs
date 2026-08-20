@@ -117,6 +117,8 @@ impl TkApplication {
             ("win.close", &["<Control><Shift>w"][..]),
             ("win.search", &["<Control><Shift>f"][..]),
             ("win.session-new", &["<Control><Shift>t"][..]),
+            ("win.session-new-prompt", &["<Control><Shift><Alt>t"][..]),
+            ("win.session-rename", &["F2"][..]),
             ("win.folder-new", &["<Control><Shift>d"][..]),
             ("win.toggle-sidebar", &["F9"][..]),
             ("win.fullscreen", &["F11"][..]),

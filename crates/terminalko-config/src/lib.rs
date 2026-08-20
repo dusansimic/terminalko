@@ -7,8 +7,10 @@
 
 use gio::prelude::*;
 
+pub mod naming;
 pub mod session;
 
+pub use naming::default_session_name;
 pub use session::{
     ContainerRuntime, Escalation, Folder, Layout, RestartPolicy, Session, SessionKind, Store,
     TidyReport,

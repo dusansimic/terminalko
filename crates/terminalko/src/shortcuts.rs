@@ -20,6 +20,8 @@ type Shortcut = (&'static str, &'static str);
 
 const SESSIONS: &[Shortcut] = &[
     ("New session", "<Control><Shift>t"),
+    ("New session with a name", "<Control><Shift><Alt>t"),
+    ("Rename session", "F2"),
     ("New folder", "<Control><Shift>d"),
     ("Session settings", "<Control><Shift>comma"),
     ("Find a session", "<Control><Shift>p"),
