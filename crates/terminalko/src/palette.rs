@@ -93,27 +93,46 @@ pub fn all() -> &'static [Palette] {
     PALETTES
 }
 
-/// Terminalko's own palette. The accents match the ones the session sidebar
-/// uses, so a session's colour and its terminal output agree.
+/// Terminalko's own palette, drawn from the GNOME HIG palette so that terminal
+/// output sits inside the rest of the desktop rather than beside it. The
+/// accents match the ones the session sidebar uses, so a session's colour and
+/// its terminal output agree.
+///
+/// Every value is a named HIG step, except the cyans, which the HIG does not
+/// define — see [`crate::accent`] for how those are derived.
+///
+/// The backgrounds are libadwaita's greys. A terminal is a *view* inside a
+/// window, so the dark background is `view_bg_color` (`#1d1d20`), one step
+/// below `window_bg_color` (`#222226`). libadwaita's light `view_bg_color` is
+/// plain white, so the day scheme uses Light 2 instead to keep the same
+/// recessed relationship against the light window at `#fafafb`.
+///
+/// Normals are HIG steps 3–4 at night and 4–5 by day; brights are steps 1–2 and
+/// 3–4. Red and magenta run one step lighter at night than the pattern would
+/// suggest, because Red 4 and Purple 3 fall below 3:1 against `#1d1d20`.
 const TERMINALKO: Palette = Palette {
     id: "terminalko",
     name: "Terminalko",
     night: Scheme {
-        foreground: "#e6e6e6",
-        background: "#0d0d10",
-        cursor: "#4cc9f0",
+        foreground: "#ffffff",
+        background: "#1d1d20", // libadwaita view_bg_color, dark
+        cursor: "#3584e4",     // Blue 3
         colours: [
-            "#1c1c22", "#ff6b6b", "#52d273", "#ffb703", "#4cc9f0", "#b388ff", "#5ed4d4", "#c8c8cf",
-            "#3a3a44", "#ff8f8f", "#7ade95", "#ffc94d", "#7ad8f5", "#c9a8ff", "#8ae2e2", "#f2f2f2",
+            // Dark 4,  Red 3,     Green 4,   Yellow 4,  Blue 3,    Purple 2,  Cyan 3,    Light 4
+            "#241f31", "#e01b24", "#2ec27e", "#f5c211", "#3584e4", "#c061cb", "#00b6cc", "#c0bfbc",
+            // Dark 1,  Red 1,     Green 2,   Yellow 2,  Blue 2,    Purple 1,  Cyan 1,    Light 2
+            "#77767b", "#f66151", "#57e389", "#f8e45c", "#62a0ea", "#dc8add", "#63dfe8", "#f6f5f4",
         ],
     },
     day: Scheme {
-        foreground: "#1c1c22",
-        background: "#fbfbfa",
-        cursor: "#0a7ea4",
+        foreground: "#241f31", // Dark 4
+        background: "#f6f5f4", // Light 2
+        cursor: "#1c71d8",     // Blue 4
         colours: [
-            "#2b2b33", "#c93b3b", "#2e8b4a", "#a86a00", "#0a7ea4", "#6b3fc4", "#00857f", "#d5d5d8",
-            "#5a5a66", "#e05555", "#3aa85c", "#c78a00", "#1a9cc4", "#8a5fe0", "#00a39c", "#ffffff",
+            // Dark 4,  Red 4,     Green 5,   Brown 3,   Blue 5,    Purple 4,  Cyan 5,    Light 4
+            "#241f31", "#c01c28", "#26a269", "#986a44", "#1a5fb4", "#813d9c", "#008aa0", "#c0bfbc",
+            // Dark 2,  Red 3,     Green 4,   Yellow 5,  Blue 4,    Purple 3,  Cyan 4,    Light 1
+            "#5e5c64", "#e01b24", "#2ec27e", "#e5a50a", "#1c71d8", "#9141ac", "#00a6bf", "#ffffff",
         ],
     },
 };
@@ -221,6 +240,74 @@ mod tests {
     #[test]
     fn unknown_id_falls_back_to_default() {
         assert_eq!(by_id("no-such-palette").id, DEFAULT_ID);
+    }
+
+    /// WCAG relative luminance.
+    fn luminance(colour: RGBA) -> f64 {
+        fn channel(value: f32) -> f64 {
+            let value = f64::from(value);
+            if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        }
+
+        0.2126 * channel(colour.red())
+            + 0.7152 * channel(colour.green())
+            + 0.0722 * channel(colour.blue())
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (a, b) = (luminance(parse(a)), luminance(parse(b)));
+        let (lighter, darker) = if a > b { (a, b) } else { (b, a) };
+        (lighter + 0.05) / (darker + 0.05)
+    }
+
+    /// The default palette is the one most people will read all day, so its
+    /// colours must stay legible against its own background. A future edit that
+    /// picks a prettier hex has to fail here rather than in someone's eyes.
+    ///
+    /// The exemptions are deliberate, not slack:
+    ///
+    /// * Slot 0 in both schemes is ANSI black, which is *meant* to vanish into a
+    ///   dark background and is only ever read on a light one.
+    /// * Day slot 2 is Green 5 at 2.99:1. The HIG has no darker green, so this
+    ///   is the best the palette can do rather than a bad choice.
+    /// * The day bright row — 7, 10, 11, 14, 15 — is inherently weak, because
+    ///   "bright" means lighter and lighter on a light background is low
+    ///   contrast. Every light terminal theme has this. Fixing it means making
+    ///   the day brights *darker* than the day normals, which is a change of
+    ///   convention and wants its own palette.
+    #[test]
+    fn default_palette_stays_legible() {
+        const FLOOR: f64 = 3.0;
+
+        for (scheme, exempt) in [
+            (&default().night, [0].as_slice()),
+            (&default().day, [0, 2, 7, 10, 11, 14, 15].as_slice()),
+        ] {
+            assert!(
+                contrast(scheme.foreground, scheme.background) >= 4.5,
+                "foreground {} on {} is only {:.2}:1",
+                scheme.foreground,
+                scheme.background,
+                contrast(scheme.foreground, scheme.background),
+            );
+
+            for (slot, colour) in scheme.colours.iter().enumerate() {
+                if exempt.contains(&slot) {
+                    continue;
+                }
+
+                let ratio = contrast(colour, scheme.background);
+                assert!(
+                    ratio >= FLOOR,
+                    "slot {slot} ({colour}) on {} is only {ratio:.2}:1",
+                    scheme.background,
+                );
+            }
+        }
     }
 
     #[test]
