@@ -14,8 +14,8 @@ Which scheme is used follows the `theme` setting:
 | `day` | always the light scheme |
 | `night` | always the dark scheme |
 
-Changing `palette`, `theme`, or `transparency` re-colours every open terminal
-immediately, with no restart and no respawn.
+Changing `palette` or `theme` re-colours every open terminal immediately, with
+no restart and no respawn.
 
 ## Mechanism
 
@@ -66,12 +66,9 @@ palette.
 
 ## Edge cases
 
-* **Transparency** multiplies into the background alpha only. Real see-through
-  windows additionally need the window's own background to be non-opaque, which is
-  CSS work that has not been done — and the setting was never asked for. Issue
-  [#4](https://git.d4s4.xyz/dusan/terminalko/issues/4) decides whether to finish it
-  or remove it. Until then values above 0 dim the terminal background against the
-  window rather than the desktop.
+* **Backgrounds are opaque.** A palette background is a solid colour; there is no
+  transparency setting, and every resolved colour has full alpha. A unit test
+  asserts it.
 * A palette must define exactly sixteen colours. This is enforced by the type
   (`[&str; 16]`), so a malformed palette cannot compile.
 * An unknown palette id in GSettings falls back to the built-in default rather
@@ -81,7 +78,7 @@ palette.
 
 ## Settings
 
-`palette` (s), `theme` (enum auto/day/night), `transparency` (d, 0.0–0.95).
+`palette` (s), `theme` (enum auto/day/night).
 
 ## References
 

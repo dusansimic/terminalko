@@ -38,8 +38,6 @@ mod imp {
         #[template_child]
         pub theme_row: TemplateChild<adw::ComboRow>,
         #[template_child]
-        pub transparency_row: TemplateChild<adw::SpinRow>,
-        #[template_child]
         pub cursor_shape_row: TemplateChild<adw::ComboRow>,
         #[template_child]
         pub cursor_blink_row: TemplateChild<adw::ComboRow>,
@@ -135,9 +133,6 @@ impl TkPreferences {
             .set_selected(palette_position(&settings.palette()));
         imp.theme_row.set_selected(theme_position(settings.theme()));
 
-        imp.transparency_row
-            .set_value((settings.transparency() * 100.0).round());
-
         imp.cursor_shape_row
             .set_selected(cursor_shape_position(settings.cursor_shape()));
         imp.cursor_blink_row
@@ -213,15 +208,6 @@ impl TkPreferences {
             move |row| {
                 let theme = theme_at(row.selected());
                 dialog.apply(|settings| settings.set_theme(theme));
-            }
-        ));
-
-        imp.transparency_row.connect_value_notify(glib::clone!(
-            #[weak(rename_to = dialog)]
-            self,
-            move |row| {
-                let fraction = row.value() / 100.0;
-                dialog.apply(|settings| settings.set_transparency(fraction));
             }
         ));
 

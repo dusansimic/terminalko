@@ -75,13 +75,6 @@
       <description>Identifier of the palette used for the sixteen ANSI colours.</description>
     </key>
 
-    <key name="transparency" type="d">
-      <range min="0.0" max="0.95"/>
-      <default>0.0</default>
-      <summary>Background transparency</summary>
-      <description>0.0 is opaque.</description>
-    </key>
-
     <key name="cursor-shape" enum="me.dusansimic.terminalko.CursorShape">
       <default>'block'</default>
       <summary>Cursor shape</summary>

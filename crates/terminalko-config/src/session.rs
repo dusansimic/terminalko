@@ -1073,7 +1073,6 @@ pub(crate) mod tests {
                 "use-system-font",
                 "font-scale",
                 "scrollback-lines",
-                "transparency",
                 "theme",
                 "palette",
                 "cursor-shape",
