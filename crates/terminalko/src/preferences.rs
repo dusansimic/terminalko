@@ -17,6 +17,10 @@ use crate::palette;
 /// in minutes.
 const MINUTE: u32 = 60;
 
+/// What the *Surviving Logout* row offers to copy. `loginctl` defaults to the
+/// calling user, so no name belongs in it.
+const LINGER_COMMAND: &str = "loginctl enable-linger";
+
 mod imp {
     use super::*;
 
@@ -51,6 +55,8 @@ mod imp {
         pub paste_guard_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub idle_timeout_row: TemplateChild<adw::SpinRow>,
+        #[template_child]
+        pub linger_copy_button: TemplateChild<gtk::Button>,
 
         pub settings: Settings,
         /// Set while filling the dialog in, so that showing a value does not
@@ -302,6 +308,18 @@ impl TkPreferences {
                 )]
                 let minutes = row.value() as u32;
                 dialog.apply(|settings| settings.set_agent_idle_timeout(minutes * MINUTE));
+            }
+        ));
+
+        // Copied, never run: lingering is a change to the login manager's
+        // policy behind polkit, and a terminal that made it silently would be
+        // doing something the user did not ask for.
+        imp.linger_copy_button.connect_clicked(glib::clone!(
+            #[weak(rename_to = dialog)]
+            self,
+            move |button| {
+                button.clipboard().set_text(LINGER_COMMAND);
+                dialog.add_toast(adw::Toast::new("Copied"));
             }
         ));
     }

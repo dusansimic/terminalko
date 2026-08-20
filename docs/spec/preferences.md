@@ -10,7 +10,9 @@ blinking.
 
 **Behaviour** — scrollback (a line count, or unlimited); bell (sound, and marking
 the session); confirm risky pastes; how long the session agent keeps running with
-no windows and no sessions.
+no windows and no sessions. The *Session Agent* group also says where persistence
+stops — the agent lives in the login session, so logging out stops it — and offers
+`loginctl enable-linger` as a command to copy.
 
 Changes apply as they are made. There is nothing to confirm because GSettings is
 where these live and every open terminal is already watching it: the effect is
@@ -38,6 +40,11 @@ The dialog shows it as a switch and a line count, where zero keeps everything.
 * Values from a hand-edited `dconf` are brought into range on the next write
   rather than rejected: transparency clamps to 0–95%, font scale to 0.5–4, and a
   scrollback below zero becomes "unlimited".
+* **Lingering is shown, not done.** The *Surviving Logout* row copies
+  `loginctl enable-linger` and nothing else. It is a change to the login manager's
+  policy, behind polkit; a terminal that made it silently would be doing something
+  the user never asked for. The row reads no setting and writes none. See
+  `session-agent.md`.
 * Filling the dialog in does not write anything back: a `loading` flag guards
   every handler, without which showing a value would count as changing it.
 

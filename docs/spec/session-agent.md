@@ -78,6 +78,14 @@ survive logout — the user's session scope is torn down. This is the cost of
 on-demand startup and is documented rather than hidden; `loginctl enable-linger`
 is the opt-in.
 
+It is said where the switch is, not only here. The session editor's *Keep Running
+Without A Window* row names what persistence survives — a closed window, yes; a
+logout, no — and the *Session Agent* group in preferences repeats it and offers the
+lingering command to copy rather than to run, because it is a system change behind
+polkit. Those two strings and this paragraph state the same limit, so socket
+activation (#18), which is what would make lingering actually carry sessions across
+a logout, changes all three together.
+
 ## Restarting
 
 When a session ends and its restart policy says to bring it back, the window keeps
