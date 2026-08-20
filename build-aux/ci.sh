@@ -4,6 +4,9 @@ set -eu
 
 cd "$(dirname "$0")/.."
 
+echo "==> version check"
+./build-aux/version-check.sh
+
 echo "==> cargo fmt --check"
 cargo fmt --all --check
 

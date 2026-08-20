@@ -1,0 +1,29 @@
+# rpmlint configuration for the package built from terminalko.spec.
+#
+# Fedora ships its own rpmlint configuration that already switches off the
+# obsolete-tag and licence checks below; a plain `pip install rpmlint` does not,
+# and the packaging job should behave the same either way. Everything filtered
+# here is filtered on purpose, with the reason next to it.
+[Filters]
+# The project is written in British English, deliberately and throughout.
+"spelling-error.*(organised|colour|colours|behaviour|recognise|recognises)" = true
+# Names of the container runtimes a session can use.
+"spelling-error.*(podman|distrobox|toolbox|libadwaita|gschema|dconf|pty)" = true
+# Group: has been meaningless in Fedora for years. Packager: set by the build
+# system, not by the spec. Signature: added when the package is signed, which is
+# a step after the build.
+"no-group-tag" = true
+"no-packager-tag" = true
+"no-signature" = true
+# BuildRoot: obsolete since rpm 4.6, and rpm defines it itself.
+"no-buildroot-tag" = true
+# BSD-2-Clause is a valid SPDX identifier, which is what Fedora requires. The
+# check only knows the old Fedora short names unless the licence data package is
+# installed alongside.
+"invalid-license" = true
+# The %changelog entry names the version and release without the distribution
+# tag, which is what rpmdev-bumpspec and Fedora's own packages do.
+"incoherent-version-in-changelog" = true
+# rpm compresses man pages itself, with gzip on Fedora. The check's default
+# expectation is bzip2.
+"manpage-not-compressed" = true

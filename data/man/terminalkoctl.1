@@ -1,0 +1,51 @@
+.TH TERMINALKOCTL 1 "August 2026" "terminalko @VERSION@" "User Commands"
+.SH NAME
+terminalkoctl \- look at and steer Terminalko's sessions from a shell
+.SH SYNOPSIS
+.B terminalkoctl
+.I command
+.RI [ arguments ]
+.SH DESCRIPTION
+Talks to
+.BR terminalko-agent (1)
+over its socket. Runtime operations only: creating, renaming and deleting
+sessions belong to the window, which is the only writer of the configuration.
+.PP
+A session may be named by its id, by its name, or by an unambiguous start of its
+name. An ambiguous name is an error naming the candidates rather than a guess.
+.SH COMMANDS
+.TP
+.B list
+Every session, what state it is in, which folder it is in, and what it is
+running. Works with no agent running, in which case it says so and shows what is
+configured.
+.TP
+.BI start \ SESSION
+Start a session.
+.TP
+.BI stop \ SESSION
+Stop a session, whatever its restart policy says.
+.TP
+.BI signal \ SESSION\ N
+Send signal
+.I N
+to the session's process group.
+.SH ENVIRONMENT
+.TP
+.B TK_RUNTIME_DIR
+Directory holding the agent's socket, in place of
+.IR $XDG_RUNTIME_DIR .
+.SH EXIT STATUS
+Zero on success. Non\-zero when the session cannot be found, the name is
+ambiguous, or the agent cannot be reached.
+.SH EXAMPLES
+.nf
+terminalkoctl list
+terminalkoctl start api
+terminalkoctl signal api 2
+.fi
+.SH SEE ALSO
+.BR terminalko (1),
+.BR terminalko-agent (1)
+.SH AUTHOR
+Dušan Simić
