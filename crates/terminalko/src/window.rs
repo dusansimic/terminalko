@@ -531,6 +531,15 @@ impl TkWindow {
             let tab_page = imp.tab_view.page(&page);
             imp.tab_view.set_selected_page(&tab_page);
             page.focus_terminal();
+
+            // A page that never held a pty is a start that failed — an agent
+            // that was not there, a container that had gone, a session written
+            // a moment before. Selecting it again asks once more, rather than
+            // handing back the same dead terminal for the rest of the session.
+            if !page.has_attached() {
+                self.start_and_attach(id);
+            }
+
             return;
         }
 
@@ -574,13 +583,7 @@ impl TkWindow {
         imp.pages.borrow_mut().insert(id.to_owned(), page.clone());
         imp.tab_view.set_selected_page(&tab_page);
 
-        // Start is harmless when the session is already running — the agent says
-        // so and the attach that follows succeeds anyway.
-        self.request(&Request::Start {
-            id: id.to_owned(),
-            spec: None,
-        });
-        self.attach_session(id);
+        self.start_and_attach(id);
 
         self.rebuild_sidebar();
         page.focus_terminal();
@@ -759,6 +762,25 @@ impl TkWindow {
             self,
             async move { window.rebuild_sidebar() }
         ));
+    }
+
+    /// Asks the agent to start a session and to hand over its pty.
+    ///
+    /// Start is harmless when the session is already running — the agent says so
+    /// and the attach that follows succeeds anyway.
+    fn start_and_attach(&self, id: &str) {
+        // The agent reads the session tree from GSettings itself, and a write
+        // made here is not visible in another process until the settings backend
+        // has committed it. Without this, a session created and opened in one
+        // action — every entry in the New menu does exactly that — is "no such
+        // session" to the agent.
+        self.imp().store.flush();
+
+        self.request(&Request::Start {
+            id: id.to_owned(),
+            spec: None,
+        });
+        self.attach_session(id);
     }
 
     /// Asks the agent for a session's pty, at whatever size its page is now.
@@ -999,7 +1021,14 @@ impl TkWindow {
                     .as_ref()
                     .and_then(|id| self.imp().pages.borrow().get(id).cloned())
                 {
-                    page.show_notice(&message);
+                    // A page with no pty is not coming back by itself, and
+                    // selecting the session again now retries: say so, rather
+                    // than leaving an empty terminal and no way forward.
+                    if page.has_attached() {
+                        page.show_notice(&message);
+                    } else {
+                        page.show_notice(&format!("{message} · select the session again to retry"));
+                    }
                 }
                 self.report(&message);
             }
@@ -1397,12 +1426,14 @@ impl TkWindow {
     /// configured to do is left alone, because starting something once is not the
     /// same as asking for it every time.
     fn start_container_then_session(&self, id: &str) {
+        // Before StartContainer, not only inside `start_and_attach` below: the
+        // agent looks this session up in the configuration for that request too,
+        // and it may not have reached it yet. Flushing twice costs nothing — the
+        // second one has nothing left to wait for.
+        self.imp().store.flush();
+
         self.request(&Request::StartContainer { id: id.to_owned() });
-        self.request(&Request::Start {
-            id: id.to_owned(),
-            spec: None,
-        });
-        self.attach_session(id);
+        self.start_and_attach(id);
     }
 
     fn create_ssh_session(&self, host: &str) {

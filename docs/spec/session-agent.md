@@ -24,6 +24,23 @@ copy is open, closing a window cannot deliver `SIGHUP`.
 **Exactly one side reads the pty at a time.** Both reading would divide output
 between them, so `Session::pump` is a no-op while attached — asserted by a test.
 
+**The window flushes configuration before any request the agent answers by
+reading it.** `Start`, `StartContainer` and the `Attach` behind them are all
+answered from the session tree, and a GSettings write is not visible in another
+process until the backend has committed it — about ten milliseconds with dconf.
+Every entry in the New menu writes a session and opens it in one action, so
+without `Store::flush()` (`g_settings_sync`) the agent looks up a session that
+does not exist yet and answers *no such session*. Flushing costs microseconds
+when nothing is outstanding.
+
+The agent does not rely on that alone: a request naming a session the
+configuration does not have is **put aside for 150 ms and looked at once more**
+before it is refused, which covers writers that forget to flush and backends
+that report changes by watching a file. Nothing else from that window is handled
+while a request is waiting, so `Start` and the `Attach` sent with it keep their
+order — a deferred `Start` would otherwise be overtaken by its own `Attach` and
+the session would be called *not running* while it was still being started.
+
 ## Attach handover
 
 ```text

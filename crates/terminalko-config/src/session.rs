@@ -693,6 +693,20 @@ impl Store {
         }
     }
 
+    /// Waits until what has been written here is visible to other processes.
+    ///
+    /// The dconf backend acknowledges a write in the process that made it and
+    /// forwards it to `dconf-service`; another process reading the same key sees
+    /// the old value for about ten milliseconds afterwards. The agent reads the
+    /// session tree the moment a window asks it to start something, so a session
+    /// created and opened in one breath would not be there yet.
+    ///
+    /// Costs nothing when there is nothing outstanding — microseconds — so it is
+    /// cheap enough to call before every request that depends on configuration.
+    pub fn flush(&self) {
+        gio::Settings::sync();
+    }
+
     #[must_use]
     pub fn folder_ids(&self) -> Vec<String> {
         string_list(&self.app, KEY_FOLDERS)
@@ -1080,6 +1094,28 @@ pub(crate) mod tests {
     fn a_new_tree_is_empty() {
         with_store(|store| {
             assert!(store.layout().is_empty());
+        });
+    }
+
+    #[test]
+    fn a_session_survives_a_flush() {
+        // `flush` exists for the agent's benefit — it reads this tree from
+        // another process — and cannot be tested across processes here, since the
+        // tests use the memory backend. What is worth pinning down is that it
+        // waits rather than discards.
+        with_store(|store| {
+            let session = store.create_session(None, "flushed");
+            store.flush();
+
+            let ids: Vec<String> = store
+                .layout()
+                .sessions()
+                .iter()
+                .map(|session| session.id().to_owned())
+                .collect();
+
+            assert_eq!(ids, vec![session.id().to_owned()]);
+            assert_eq!(store.session(session.id()).name(), "flushed");
         });
     }
 
