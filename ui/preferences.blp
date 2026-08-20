@@ -137,7 +137,7 @@ template $TkPreferences: Adw.PreferencesDialog {
 
     Adw.PreferencesGroup {
       title: _("Session Agent");
-      description: _("Sessions keep running in the agent when their window closes");
+      description: _("Sessions keep running in the agent when their window closes. Logging out stops the agent and everything in it.");
 
       Adw.SpinRow idle_timeout_row {
         title: _("Stop After");
@@ -148,6 +148,22 @@ template $TkPreferences: Adw.PreferencesDialog {
           upper: 1440;
           step-increment: 1;
         };
+      }
+
+      Adw.ActionRow linger_row {
+        title: _("Surviving Logout");
+        subtitle: _("The agent runs inside your login session. Lingering keeps a user\'s services alive after logout, which is a system change, so run loginctl enable-linger yourself.");
+
+        [suffix]
+        Button linger_copy_button {
+          valign: center;
+          icon-name: "edit-copy-symbolic";
+          tooltip-text: _("Copy loginctl enable-linger");
+
+          styles [
+            "flat",
+          ]
+        }
       }
     }
   }

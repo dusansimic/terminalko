@@ -31,7 +31,6 @@ comes before the spec.
 | [#7](https://git.d4s4.xyz/dusan/terminalko/issues/7) | move a session to another folder |
 | [#8](https://git.d4s4.xyz/dusan/terminalko/issues/8) | duplicate a session |
 | [#9](https://git.d4s4.xyz/dusan/terminalko/issues/9) | create a session in a chosen folder |
-| [#21](https://git.d4s4.xyz/dusan/terminalko/issues/21) | say that persistence stops at logout |
 
 **Decisions waiting**
 
