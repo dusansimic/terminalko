@@ -190,7 +190,7 @@ impl TkTerminal {
         self.apply_colours();
     }
 
-    /// Resolves palette, theme and transparency into VTE's colour state.
+    /// Resolves palette and theme into VTE's colour state.
     fn apply_colours(&self) {
         let settings = self.settings();
 
@@ -207,9 +207,7 @@ impl TkTerminal {
             .clone()
             .unwrap_or_else(|| settings.palette());
 
-        let scheme = palette::by_id(&chosen_palette)
-            .scheme(dark)
-            .resolve(settings.transparency());
+        let scheme = palette::by_id(&chosen_palette).scheme(dark).resolve();
         let colours: Vec<&gtk::gdk::RGBA> = scheme.colours.iter().collect();
 
         self.set_colors(Some(&scheme.foreground), Some(&scheme.background), &colours);

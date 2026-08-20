@@ -45,8 +45,8 @@ running asks first, a session that ends unwatched raises a notification, and
 `Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
 
 An rpm can be built (see below). Remaining work is tracked as issues:
-drag-reorder in the sidebar, export/import of the session tree, i18n, background
-transparency, and a Flatpak manifest.
+drag-reorder in the sidebar, export/import of the session tree, i18n, and a
+Flatpak manifest.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the

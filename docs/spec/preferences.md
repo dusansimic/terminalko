@@ -5,8 +5,7 @@
 `Ctrl+,` or the main menu opens application preferences, in two pages:
 
 **Appearance** — use the system monospace font or choose one; palette; scheme
-(follow the desktop, light, dark); background transparency; cursor shape and
-blinking.
+(follow the desktop, light, dark); cursor shape and blinking.
 
 **Behaviour** — scrollback (a line count, or unlimited); bell (sound, and marking
 the session); confirm risky pastes; how long the session agent keeps running with
@@ -38,8 +37,8 @@ The dialog shows it as a switch and a line count, where zero keeps everything.
   be set below a minute — an agent that exits the instant a window closes would
   defeat the point of it.
 * Values from a hand-edited `dconf` are brought into range on the next write
-  rather than rejected: transparency clamps to 0–95%, font scale to 0.5–4, and a
-  scrollback below zero becomes "unlimited".
+  rather than rejected: font scale clamps to 0.5–4, and a scrollback below zero
+  becomes "unlimited".
 * **Lingering is shown, not done.** The *Surviving Logout* row copies
   `loginctl enable-linger` and nothing else. It is a change to the login manager's
   policy, behind polkit; a terminal that made it silently would be doing something
@@ -56,9 +55,9 @@ the template, so adding a palette needs no UI change.
 
 ## Settings
 
-`font`, `use-system-font`, `font-scale`, `palette`, `theme`, `transparency`,
-`cursor-shape`, `cursor-blink`, `scrollback-lines`, `audible-bell`,
-`visual-bell`, `paste-guard`, `agent-idle-timeout`.
+`font`, `use-system-font`, `font-scale`, `palette`, `theme`, `cursor-shape`,
+`cursor-blink`, `scrollback-lines`, `audible-bell`, `visual-bell`,
+`paste-guard`, `agent-idle-timeout`.
 
 ## The shortcuts window
 

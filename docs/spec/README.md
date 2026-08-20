@@ -7,7 +7,7 @@ another project's source.
 
 | Spec | What it covers |
 |---|---|
-| `colour-palettes.md` | palettes, day and night schemes, transparency |
+| `colour-palettes.md` | palettes, day and night schemes |
 | `font-and-zoom.md` | the font, and the zoom ladder |
 | `hyperlinks.md` | link matching, the terminal's context menu |
 | `scrolling.md` | who scrolls the terminal, trackpad and wheel, kinetic glide |
@@ -37,7 +37,6 @@ comes before the spec.
 
 | Issue | |
 |---|---|
-| [#4](https://git.d4s4.xyz/dusan/terminalko/issues/4) | transparency: finish it or remove it |
 | [#10](https://git.d4s4.xyz/dusan/terminalko/issues/10) | per-session icon: wanted or not |
 | [#17](https://git.d4s4.xyz/dusan/terminalko/issues/17) | measure the sidebar rebuild before changing it |
 

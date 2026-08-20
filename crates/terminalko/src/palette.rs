@@ -44,13 +44,10 @@ impl Scheme {
     /// Only if a built-in palette contains an unparseable colour, which
     /// `builtin_palettes_parse` rules out at test time.
     #[must_use]
-    pub fn resolve(&self, transparency: f64) -> ResolvedScheme {
-        let mut background = parse(self.background);
-        background.set_alpha(1.0 - transparency.clamp(0.0, 0.95) as f32);
-
+    pub fn resolve(&self) -> ResolvedScheme {
         ResolvedScheme {
             foreground: parse(self.foreground),
-            background,
+            background: parse(self.background),
             cursor: parse(self.cursor),
             colours: self.colours.map(parse),
         }
@@ -310,16 +307,16 @@ mod tests {
         }
     }
 
+    /// Terminalko has no transparency: every resolved colour is fully opaque.
+    /// This fails if an alpha ever creeps back in.
     #[test]
-    fn transparency_only_affects_background_alpha() {
-        let resolved = default().night.resolve(0.25);
-        assert!((resolved.background.alpha() - 0.75).abs() < f32::EPSILON);
-        assert!((resolved.foreground.alpha() - 1.0).abs() < f32::EPSILON);
-    }
-
-    #[test]
-    fn transparency_is_clamped() {
-        let resolved = default().night.resolve(5.0);
-        assert!(resolved.background.alpha() >= 0.05);
+    fn resolved_colours_are_opaque() {
+        let resolved = default().night.resolve();
+        for colour in [resolved.foreground, resolved.background, resolved.cursor]
+            .into_iter()
+            .chain(resolved.colours)
+        {
+            assert!((colour.alpha() - 1.0).abs() < f32::EPSILON);
+        }
     }
 }

@@ -48,17 +48,6 @@ template $TkPreferences: Adw.PreferencesDialog {
           ]
         };
       }
-
-      Adw.SpinRow transparency_row {
-        title: _("Background Transparency");
-        subtitle: _("Per cent");
-
-        adjustment: Adjustment {
-          lower: 0;
-          upper: 95;
-          step-increment: 5;
-        };
-      }
     }
 
     Adw.PreferencesGroup {
