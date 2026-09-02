@@ -1886,8 +1886,18 @@ impl TkWindow {
             .activates_default(true)
             .build();
 
-        let dialog = adw::AlertDialog::new(Some(heading), None);
-        dialog.set_extra_child(Some(&entry));
+        // A name that is already there is a starting point to replace, so it
+        // starts selected: typing overwrites it, Enter keeps it.
+        entry.select_region(0, -1);
+
+        // Typing belongs in the name, not on the confirm button, so the entry
+        // is named as the dialog's focus widget before the dialog is shown.
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .extra_child(&entry)
+            .focus_widget(&entry)
+            .build();
+
         dialog.add_responses(&[("cancel", "_Cancel"), ("confirm", confirm)]);
         dialog.set_response_appearance("confirm", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("confirm"));
