@@ -47,8 +47,8 @@ running asks first, a session that ends unwatched raises a notification, and
 An rpm builds offline from vendored crates, runs the whole test suite in
 `%check`, and is smoke tested by driving the binaries out of the package itself
 (see below). Remaining work is tracked as issues:
-drag-reorder in the sidebar, export/import of the session tree, i18n, background
-transparency, and a Flatpak manifest.
+drag-reorder in the sidebar, export/import of the session tree, i18n, and a
+Flatpak manifest.
 
 Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
 hyperlinks, search/paste/drop, the session model, the session sidebar, the
@@ -61,6 +61,8 @@ session agent, session types, preferences.
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
 | `Ctrl+Shift+N` / `W` | new window, close window |
 | `Ctrl+Shift+T` / `D` | new session, new folder |
+| `Ctrl+Shift+Alt+T` | new session, asking for a name |
+| `F2` | rename the selected session |
 | `Ctrl+Shift+,` / `Ctrl+,` | session settings, application preferences |
 | `Ctrl+1`…`Ctrl+9` | jump to a session by position |
 | `Alt+Up` / `Alt+Down` | previous / next session |
@@ -188,10 +190,10 @@ which `ci.sh` runs, fails the build when they disagree:
 ./build-aux/release.sh 0.1.1 --tag
 ```
 
-Pushing a `v*` tag runs the packaging job in `.forgejo/workflows/ci.yml`, which
+Pushing a `v*` tag runs the packaging job in `.github/workflows/ci.yml`, which
 builds both tarballs, builds the rpm, lints it, smoke tests it under `xvfb`, and
-attaches the results to the run. That job has not run on a runner yet: this
-repository has none configured.
+attaches the results to the run. That job has not run yet: no tag has been
+pushed.
 
 A COPR repository is the intended way to hand the package to anyone else, and
 nothing stands in the way of one — COPR chroots build without network access,

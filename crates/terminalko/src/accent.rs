@@ -34,51 +34,75 @@ impl Accent {
 }
 
 /// Every accent a session may use, in picker order.
+///
+/// The names are what GSettings stores, so renaming one orphans every session
+/// already using it. Only the hex may change.
+///
+/// Values are GNOME HIG palette steps: step 2 at night, step 4 or 5 by day.
+/// Accents are drawn as a solid dot and a page stripe rather than as text, so
+/// the bar is being clearly visible against the sidebar — `#2e2e32` at night,
+/// `#ebebed` by day — not text contrast.
+///
+/// # Cyan, teal and pink
+///
+/// The HIG defines blue, green, yellow, orange, red, purple, brown, light and
+/// dark, and no others. The three missing hues are derived, per step, by
+/// interpolating the neighbouring HIG ramps in Oklch: average the lightness and
+/// the chroma, and take the shortest-arc hue midpoint.
+///
+/// | Ramp | Built from | 1 | 2 | 3 | 4 | 5 |
+/// |---|---|---|---|---|---|---|
+/// | Cyan | Blue, Green | `#63dfe8` | `#00cbda` | `#00b6cc` | `#00a6bf` | `#008aa0` |
+/// | Teal | Green, Cyan | `#66ebcc` | `#00dbbc` | `#00c7b0` | `#00b7a9` | `#00998d` |
+/// | Pink | Red, Purple | `#f171a3` | `#df4692` | `#c12a7f` | `#a82973` | `#892767` |
+///
+/// The cyan ramp is also where [`crate::palette`] gets the ANSI cyan slots,
+/// which ANSI requires and the HIG does not supply.
 pub const ACCENTS: &[Accent] = &[
     Accent {
         name: "red",
-        night: "#ff6b6b",
-        day: "#c93b3b",
+        night: "#ed333b", // Red 2
+        day: "#c01c28",   // Red 4
     },
     Accent {
         name: "orange",
-        night: "#ff9f5a",
-        day: "#c2622a",
+        night: "#ffa348", // Orange 2
+        day: "#c64600",   // Orange 5
     },
     Accent {
         name: "amber",
-        night: "#ffb703",
-        day: "#a86a00",
+        night: "#f8e45c", // Yellow 2
+        day: "#e5a50a",   // Yellow 5
     },
     Accent {
         name: "green",
-        night: "#52d273",
-        day: "#2e8b4a",
+        night: "#57e389", // Green 2
+        day: "#26a269",   // Green 5
     },
     Accent {
         name: "teal",
-        night: "#3ecfb2",
-        day: "#00857f",
+        night: "#00dbbc", // Teal 2, derived
+        day: "#00998d",   // Teal 5, derived
     },
     Accent {
         name: "cyan",
-        night: "#4cc9f0",
-        day: "#0a7ea4",
+        night: "#00cbda", // Cyan 2, derived
+        day: "#008aa0",   // Cyan 5, derived
     },
     Accent {
         name: "blue",
-        night: "#7aa2f7",
-        day: "#2f5fd0",
+        night: "#62a0ea", // Blue 2
+        day: "#1a5fb4",   // Blue 5
     },
     Accent {
         name: "purple",
-        night: "#b388ff",
-        day: "#6b3fc4",
+        night: "#c061cb", // Purple 2
+        day: "#813d9c",   // Purple 4
     },
     Accent {
         name: "pink",
-        night: "#ff7ab6",
-        day: "#c2447d",
+        night: "#f171a3", // Pink 1, derived
+        day: "#a82973",   // Pink 4, derived
     },
 ];
 

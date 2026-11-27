@@ -14,6 +14,23 @@ Nord — MIT — https://github.com/nordtheme/nord
     variant.
     Where it lives:   crates/terminalko/src/palette.rs (NORD)
 
+GNOME HIG palette — licence unstated, see below — https://developer.gnome.org/hig/reference/palette.html
+    What was adapted: the forty-five published palette values (nine hues in
+    five steps), taken from the HIG reference page and cross-checked against
+    the GIMP palette file GNOME publishes alongside it at
+    <https://gitlab.gnome.org/Teams/Design/HIG-app-icons>. The mapping of those
+    values onto the sixteen ANSI slots, the day and night pairings, and the
+    derived cyan, teal and pink ramps are Terminalko's own — the HIG defines no
+    such hues. Nothing was taken from GNOME Console or gnome-terminal, both of
+    which are GPL-3.0.
+    Where it lives:   crates/terminalko/src/palette.rs (TERMINALKO)
+                      crates/terminalko/src/accent.rs (ACCENTS)
+    Note:             the HIG carries no licence file. It is published as design
+                      guidance for third-party application authors, and the
+                      palette exists so that applications use these values, but
+                      the terms are not stated anywhere. Recorded here rather
+                      than assumed.
+
 The Tango palette (crates/terminalko/src/palette.rs, TANGO) comes from the
 Tango Desktop Project's icon-theme colour specification, published for
 unrestricted use.

@@ -33,7 +33,9 @@ rewriting one large blob on every keystroke.
 Three deliberate choices:
 
 * **Membership lives in exactly one place** — each folder's `sessions` list. A
-  session does not record its folder, so the two can never disagree.
+  session does not record its folder, so the two can never disagree. Moving a
+  session between folders rewrites the two lists concerned and touches nothing
+  else; the session's own keys are not involved.
 * **Order is the list order.** GSettings has no ordered map; reordering rewrites
   one list key.
 * **`sessions` at the top level is an index of everything that exists**, because
@@ -44,6 +46,13 @@ Three deliberate choices:
 Deleting resets every key of the instance (via `SettingsSchema::list_keys`), so
 nothing is left in the backend.
 
+**Writing is not the same as being readable elsewhere.** The dconf backend
+acknowledges a write in the process that made it and forwards it to
+`dconf-service`; another process reads the old value for about ten milliseconds
+afterwards. The agent reads this tree, so anything that writes here and then asks
+the agent to act on what it wrote must call `Store::flush()` in between. See
+[the session agent](session-agent.md).
+
 ## Edge cases
 
 * **A half-written tree is repaired, not deleted.** `tidy()` runs at startup: a
@@ -53,7 +62,10 @@ nothing is left in the backend.
   the process died before the other one was.
 * `tidy()` is idempotent — running it on a healthy tree changes nothing.
 * Deleting a folder either keeps its sessions (as unfiled) or deletes them with
-  it. The caller decides; the model does not guess.
+  it. The caller decides; the model does not guess — the GUI asks.
+* **An empty folder is a folder.** It is kept in `folders` and reported by
+  `layout()` with an empty session list, and `tidy()` leaves it alone. The
+  sidebar draws it with a placeholder row; see `session-sidebar.md`.
 * A session with an empty name shows as *Untitled* rather than as a blank row.
 * A session's colour falls back to its folder's; an unfiled session simply has
   no accent.
@@ -69,7 +81,10 @@ nothing is left in the backend.
 ## Everything persists
 
 Every session is in the configuration, including one created ad hoc with
-`Ctrl+Shift+T`; those simply belong to no folder and appear under *Scratch*.
+`Ctrl+Shift+T`; those simply belong to no folder and appear under *Scratch*. Such
+a session arrives already named and placed — after the directory it starts in,
+see `session-sidebar.md` — so *Untitled* is only reachable by clearing a name by
+hand.
 
 This is a deliberate departure from the original plan, which had scratch sessions
 exist only in the running window until explicitly saved. Persisting them is

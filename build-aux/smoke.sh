@@ -239,9 +239,54 @@ else
   activate_with_string session-colour ""
   check "colour cleared" "$(session_key "$smoke_id" colour)" "''"
 
+  # A session can be filed and unfiled. Without this the folder created above
+  # can never hold anything, which is what made empty folders useless.
+  folder_sessions() {
+    # An empty list prints as `@as []`; drop the type so that empty is empty.
+    gsettings get "$folder_schema:$tree/folders/$folders/" sessions |
+      sed 's/^@as //' | tr -d "[]', "
+  }
+
+  activate_with_string session-move-to-folder "$folders"
+  check "session moved into the folder" "$(folder_sessions)" "$smoke_id"
+
+  activate_with_string session-move-to-folder ""
+  check "session moved back out" "$(folder_sessions)" ""
+
   activate session-close
   echo "ok: session-close"
 fi
+
+# What the placeholder row of an empty folder does: create a session in that
+# folder, without asking.
+before=$(gsettings get $schema sessions | tr ',' '\n' | grep -c "'" || true)
+activate_with_string folder-new-session "$folders"
+sleep 0.5
+after=$(gsettings get $schema sessions | tr ',' '\n' | grep -c "'" || true)
+check "folder-new-session created a session" "$after" "$((before + 1))"
+in_folder=$(gsettings get "$folder_schema:$tree/folders/$folders/" sessions | tr ',' '\n' | grep -c "'" || true)
+check "folder-new-session filed it in the folder" "$in_folder" "1"
+
+# What Ctrl+Shift+T activates: no argument, and no dialog. A dialog left open
+# here would block the window from closing at the end of this script, so a
+# regression shows up as a hang and an empty-stderr failure, not only as the
+# checks below.
+before=$(gsettings get $schema sessions | tr ',' '\n' | grep -c "'" || true)
+activate session-new
+sleep 0.5
+after=$(gsettings get $schema sessions | tr ',' '\n' | grep -c "'" || true)
+check "session-new created a session without asking" "$after" "$((before + 1))"
+
+# The smoke shell reports no directory through OSC 7, so this exercises the
+# fallback name rather than the inherited one — what matters here is that a
+# session created without a dialog is still named.
+unnamed=0
+for id in $(gsettings get $schema sessions | tr -d "[]',"); do
+  if [ "$(session_key "$id" name)" = "''" ]; then
+    unnamed=$((unnamed + 1))
+  fi
+done
+check "every session has a name" "$unnamed" "0"
 
 # The paste guard reads the clipboard asynchronously; give it a moment to run.
 sleep 1

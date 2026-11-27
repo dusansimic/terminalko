@@ -191,6 +191,56 @@ fn a_protocol_mismatch_is_refused_rather_than_guessed_at() {
 }
 
 #[test]
+fn a_session_the_configuration_never_had_is_reported_once_the_second_look_is_over() {
+    // A session written by a window is not visible here for a few milliseconds,
+    // so a request naming one the configuration does not have is put aside and
+    // looked at again before it is refused. This id never appears, so both
+    // requests must still be answered — in the order they were sent, because the
+    // Attach waits for the Start it came with — and the link must carry on
+    // afterwards.
+    let mut harness = Harness::start("60");
+    let mut client = harness.connect();
+    hello(&mut client);
+
+    client
+        .send(&Request::Start {
+            id: "never-configured".to_owned(),
+            spec: None,
+        })
+        .expect("sent");
+    client
+        .send(&Request::Attach {
+            id: "never-configured".to_owned(),
+            columns: 80,
+            rows: 24,
+        })
+        .expect("sent");
+
+    let (first, _) = wait_for(&mut client, |event| matches!(event, Event::Error { .. }));
+    assert!(
+        matches!(&first, Event::Error { id, message }
+            if id.as_deref() == Some("never-configured") && message == "no such session"),
+        "got {first:?}"
+    );
+
+    let (second, _) = wait_for(&mut client, |event| matches!(event, Event::Error { .. }));
+    assert!(
+        matches!(&second, Event::Error { id, message }
+            if id.as_deref() == Some("never-configured")
+                && message == "the session is not running"),
+        "got {second:?}"
+    );
+
+    // Requests behind a deferred one wait in the buffer; this one proves they are
+    // not left there.
+    client.send(&Request::ListSessions).expect("sent");
+    let (event, _) = wait_for(&mut client, |event| matches!(event, Event::Sessions(_)));
+    assert!(matches!(event, Event::Sessions(sessions) if sessions.is_empty()));
+
+    assert!(!harness.has_exited(), "the agent is still running");
+}
+
+#[test]
 fn a_session_starts_attaches_and_drives_its_child() {
     let harness = Harness::start("60");
     let mut client = harness.connect();

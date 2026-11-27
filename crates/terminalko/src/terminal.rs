@@ -101,7 +101,15 @@ impl TkTerminal {
         self.set_allow_hyperlink(true);
         self.set_scroll_on_keystroke(true);
         self.set_scroll_on_output(false);
+        // Scrolling belongs to the parent ScrolledWindow, and these two go
+        // together. VTE's own scroll handling predates `GdkScrollUnit`: it reads
+        // every delta as a mouse-wheel detent and moves `ceil(rows / 10)` lines
+        // per unit, so the pixel deltas a Wayland touchpad reports scroll tens
+        // of lines per frame. GtkScrolledWindow does inspect the unit, and needs
+        // the adjustment in pixels to do it, which is what asking VTE for pixel
+        // units gives it.
         self.set_scroll_unit_is_pixels(true);
+        self.set_enable_fallback_scrolling(false);
         self.set_bold_is_bright(true);
         self.set_word_char_exceptions(WORD_CHAR_EXCEPTIONS);
 
@@ -109,6 +117,7 @@ impl TkTerminal {
 
         self.install_matchers();
         self.install_gestures();
+        self.install_kinetic_guard();
         self.install_drop_target();
         self.apply_settings();
 
@@ -181,7 +190,7 @@ impl TkTerminal {
         self.apply_colours();
     }
 
-    /// Resolves palette, theme and transparency into VTE's colour state.
+    /// Resolves palette and theme into VTE's colour state.
     fn apply_colours(&self) {
         let settings = self.settings();
 
@@ -198,9 +207,7 @@ impl TkTerminal {
             .clone()
             .unwrap_or_else(|| settings.palette());
 
-        let scheme = palette::by_id(&chosen_palette)
-            .scheme(dark)
-            .resolve(settings.transparency());
+        let scheme = palette::by_id(&chosen_palette).scheme(dark).resolve();
         let colours: Vec<&gtk::gdk::RGBA> = scheme.colours.iter().collect();
 
         self.set_colors(Some(&scheme.foreground), Some(&scheme.background), &colours);
@@ -278,6 +285,63 @@ impl TkTerminal {
             }
         ));
         self.add_controller(primary);
+    }
+
+    /// Stops `scroll-on-keystroke` from losing a race with kinetic scrolling.
+    /// The parent ScrolledWindow owns scrolling, so a trackpad fling keeps
+    /// animating the adjustment after the finger has left; VTE moves the view to
+    /// the bottom on a keypress and the next animation frame drags it back up
+    /// again. Turning `kinetic-scrolling` off and on drops the pending fling, so
+    /// do that on the way in, before the key reaches VTE.
+    fn install_kinetic_guard(&self) {
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = terminal)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |controller, _, _, _| {
+                // A modifier on its own does not move the view, so it must not
+                // cancel a fling either. VTE draws the same line.
+                let modifier = controller.current_event().is_some_and(|event| {
+                    event
+                        .downcast_ref::<gdk::KeyEvent>()
+                        .is_some_and(gdk::KeyEvent::is_modifier)
+                });
+                if !modifier {
+                    terminal.drop_pending_fling();
+                }
+                glib::Propagation::Proceed
+            }
+        ));
+        self.add_controller(keys);
+    }
+
+    fn drop_pending_fling(&self) {
+        if !self.is_scroll_on_keystroke() {
+            return;
+        }
+
+        let Some(scroller) = self
+            .ancestor(gtk::ScrolledWindow::static_type())
+            .and_downcast::<gtk::ScrolledWindow>()
+        else {
+            return;
+        };
+        if !scroller.is_kinetic_scrolling() {
+            return;
+        }
+
+        // Toggling the property is not free, so leave it alone when the view is
+        // already where the keystroke would put it.
+        let adjustment = scroller.vadjustment();
+        if adjustment.value() + adjustment.page_size() >= adjustment.upper() {
+            return;
+        }
+
+        scroller.set_kinetic_scrolling(false);
+        scroller.set_kinetic_scrolling(true);
     }
 
     fn show_context_menu(&self, x: f64, y: f64) {

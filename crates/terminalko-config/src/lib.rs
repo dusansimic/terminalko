@@ -7,8 +7,10 @@
 
 use gio::prelude::*;
 
+pub mod naming;
 pub mod session;
 
+pub use naming::default_session_name;
 pub use session::{
     ContainerRuntime, Escalation, Folder, Layout, RestartPolicy, Session, SessionKind, Store,
     TidyReport,
@@ -233,20 +235,6 @@ impl Settings {
         self.write("palette", self.0.set_string("palette", palette));
     }
 
-    /// Background transparency, 0.0 meaning opaque.
-    #[must_use]
-    pub fn transparency(&self) -> f64 {
-        self.0.double("transparency")
-    }
-
-    pub fn set_transparency(&self, transparency: f64) {
-        self.write(
-            "transparency",
-            self.0
-                .set_double("transparency", transparency.clamp(0.0, 0.95)),
-        );
-    }
-
     pub fn set_theme(&self, theme: Theme) {
         let nick = match theme {
             Theme::Auto => "auto",
@@ -343,7 +331,6 @@ mod tests {
             settings.set_font("Fira Code 12");
             settings.set_font_scale(9.0);
             settings.set_scrollback_lines(-5);
-            settings.set_transparency(2.0);
             settings.set_theme(Theme::Night);
             settings.set_palette("nord");
             settings.set_cursor_shape(CursorShape::IBeam);
@@ -359,10 +346,6 @@ mod tests {
                 "clamped"
             );
             assert_eq!(settings.scrollback_lines(), -1, "unlimited is the floor");
-            assert!(
-                (settings.transparency() - 0.95).abs() < f64::EPSILON,
-                "clamped"
-            );
             assert_eq!(settings.theme(), Theme::Night);
             assert_eq!(settings.palette(), "nord");
             assert_eq!(settings.cursor_shape(), CursorShape::IBeam);

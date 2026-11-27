@@ -35,12 +35,32 @@ const PUMP_INTERVAL: Duration = Duration::from_millis(100);
 /// How often the idle check runs.
 const IDLE_CHECK: Duration = Duration::from_secs(15);
 
+/// How long a request naming a session the configuration does not have yet is
+/// put aside before it is looked at again.
+///
+/// A window writes a new session to GSettings and asks for it to be started in
+/// the same breath. A write is visible in another process only once the settings
+/// backend has committed it — about ten milliseconds with dconf, a file
+/// notification with the keyfile backend — so the first look can miss a session
+/// that certainly exists. Windows flush before they ask, which is the real fix;
+/// this covers every other writer and every backend, at the price of a pause
+/// nobody sees on a path that was going to fail anyway.
+const SECOND_LOOK: Duration = Duration::from_millis(150);
+
 /// How often the foreground job of each session is looked up.
 ///
 /// Slow on purpose: this exists to label a session in a sidebar, and a label that
 /// updates twice a second is a distraction. One syscall and three small `/proc`
 /// reads per running session at this rate is nothing.
 const FOREGROUND_CHECK: Duration = Duration::from_secs(2);
+
+/// Whether a request is being handled as it arrived, or after having been put
+/// aside once because the session it named was not in the configuration.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    First,
+    Second,
+}
 
 /// A connected window.
 struct Link {
@@ -49,6 +69,11 @@ struct Link {
     socket: gio::Socket,
     inbound: Vec<u8>,
     alive: bool,
+    /// A request put aside for a second look. While one is waiting, nothing else
+    /// from this link is handled: a window sends Start and Attach together, and
+    /// answering the Attach first would call a session that is still being
+    /// started missing.
+    deferred: Option<Request>,
 }
 
 impl Link {
@@ -175,6 +200,7 @@ impl Server {
             socket: socket.clone(),
             inbound: Vec::new(),
             alive: true,
+            deferred: None,
         }));
 
         self.inner.borrow_mut().links.push(link.clone());
@@ -240,6 +266,10 @@ impl Server {
 
     fn handle_requests(&self, link: &Rc<RefCell<Link>>) {
         loop {
+            if link.borrow().deferred.is_some() {
+                return;
+            }
+
             let request = {
                 let mut borrowed = link.borrow_mut();
                 match terminalko_proto::decode::<Request>(&mut borrowed.inbound) {
@@ -253,11 +283,40 @@ impl Server {
                 }
             };
 
-            self.handle(link, request);
+            self.handle(link, request, Look::First);
         }
     }
 
-    fn handle(&self, link: &Rc<RefCell<Link>>, request: Request) {
+    /// Puts a request aside and looks at it again shortly, once.
+    ///
+    /// See [`SECOND_LOOK`]. Requests behind it stay in the link's buffer, so
+    /// order is kept.
+    fn look_again(&self, link: &Rc<RefCell<Link>>, request: Request) {
+        glib::g_debug!(
+            "terminalko-agent",
+            "the configuration has no {request:?} yet; looking again in {SECOND_LOOK:?}"
+        );
+        link.borrow_mut().deferred = Some(request);
+
+        let server = self.clone();
+        let link = link.clone();
+
+        glib::timeout_add_local_once(SECOND_LOOK, move || {
+            let deferred = link.borrow_mut().deferred.take();
+            let Some(request) = deferred else {
+                return;
+            };
+
+            if !link.borrow().alive {
+                return;
+            }
+
+            server.handle(&link, request, Look::Second);
+            server.handle_requests(&link);
+        });
+    }
+
+    fn handle(&self, link: &Rc<RefCell<Link>>, request: Request, look: Look) {
         match request {
             Request::Hello { version, pid } => {
                 if version != PROTOCOL_VERSION {
@@ -303,6 +362,12 @@ impl Server {
                             Some(spec) => spec,
                             None => {
                                 drop(inner);
+
+                                if look == Look::First {
+                                    self.look_again(link, Request::Start { id, spec: None });
+                                    return;
+                                }
+
                                 self.send(
                                     link,
                                     &Event::Error {
@@ -348,7 +413,17 @@ impl Server {
                 }
             }
 
-            Request::Attach { id, columns, rows } => self.attach(link, &id, columns, rows),
+            Request::Attach { id, columns, rows } => {
+                // A Start that was put aside is still waiting to run, and this is
+                // the Attach that came with it: waiting too is better than saying
+                // a session about to exist is not running.
+                if look == Look::First && self.inner.borrow().agent.session(&id).is_none() {
+                    self.look_again(link, Request::Attach { id, columns, rows });
+                    return;
+                }
+
+                self.attach(link, &id, columns, rows);
+            }
 
             Request::Detach { id } => {
                 {
@@ -389,6 +464,11 @@ impl Server {
                 };
 
                 let Some(mut spec) = spec else {
+                    if look == Look::First {
+                        self.look_again(link, Request::StartContainer { id });
+                        return;
+                    }
+
                     self.send(
                         link,
                         &Event::Error {

@@ -12,7 +12,9 @@ use std::os::fd::OwnedFd;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::{gio, glib};
-use terminalko_config::{ContainerRuntime, Session, SessionKind, Store, WindowState};
+use terminalko_config::{
+    ContainerRuntime, Session, SessionKind, Store, WindowState, default_session_name,
+};
 use terminalko_proto::{Event, Request, State};
 
 use crate::accent;
@@ -22,6 +24,19 @@ use crate::page::TkPage;
 /// Section title for sessions that belong to no folder. Only shown when there
 /// are folders to distinguish them from.
 const SCRATCH_TITLE: &str = "Scratch";
+
+/// What a sidebar row stands for.
+///
+/// An empty folder is given a placeholder row, because `AdwSidebar` draws a
+/// section's title on that section's first row: a section with no rows is not
+/// drawn at all, so an empty folder would be invisible. The placeholder is also
+/// the way to fill the folder — activating it creates a session there.
+#[derive(Debug, Clone)]
+pub enum Row {
+    Session(String),
+    /// The placeholder of an empty folder, holding that folder's id.
+    Placeholder(String),
+}
 
 mod imp {
     use super::*;
@@ -70,8 +85,14 @@ mod imp {
         /// What each session is running, as the agent reports it: program name and
         /// whether it is root.
         pub foreground: RefCell<HashMap<String, (String, bool)>>,
-        /// Session id for each sidebar row, in display order.
-        pub order: RefCell<Vec<String>>,
+        /// What each sidebar row is, in display order. Parallel to
+        /// `AdwSidebar::items()`, which is how a row is mapped back to a
+        /// session.
+        pub rows: RefCell<Vec<Row>>,
+        /// The placeholder rows currently in the sidebar, kept so that the
+        /// session filter can tell them apart from real rows. `AdwSidebarItem`
+        /// carries no payload, so identity is the only thing to go on.
+        pub placeholders: RefCell<Vec<adw::SidebarItem>>,
         /// The session a context menu was opened on.
         pub menu_target: RefCell<Option<String>>,
         /// Set while the sidebar and the tab view are being brought into
@@ -168,9 +189,39 @@ impl TkWindow {
     }
 
     fn selected_session_id(&self) -> Option<String> {
-        let imp = self.imp();
-        let index = imp.sidebar.selected() as usize;
-        imp.order.borrow().get(index).cloned()
+        self.session_id_at(self.imp().sidebar.selected() as usize)
+    }
+
+    /// The session of a sidebar row, or `None` when that row is a placeholder.
+    fn session_id_at(&self, index: usize) -> Option<String> {
+        match self.imp().rows.borrow().get(index) {
+            Some(Row::Session(id)) => Some(id.clone()),
+            _ => None,
+        }
+    }
+
+    /// Which sidebar row a session is on.
+    fn row_index_of(&self, id: &str) -> Option<usize> {
+        self.imp()
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| matches!(row, Row::Session(other) if other == id))
+    }
+
+    /// Every session in the sidebar, in display order and without the
+    /// placeholders. This is what a position means to the user: `Ctrl+2` is the
+    /// second *session*, not the second row.
+    fn session_order(&self) -> Vec<String> {
+        self.imp()
+            .rows
+            .borrow()
+            .iter()
+            .filter_map(|row| match row {
+                Row::Session(id) => Some(id.clone()),
+                Row::Placeholder(_) => None,
+            })
+            .collect()
     }
 
     // -- startup ------------------------------------------------------------
@@ -191,14 +242,17 @@ impl TkWindow {
         }
 
         if store.layout().is_empty() {
-            store.create_session(None, "Terminal");
+            // Through the same rule `Ctrl+Shift+T` uses, so the name a first run
+            // produces cannot drift from the name a new session gets. With no
+            // sessions and no directory to go by, that rule says `Terminal`.
+            store.create_session(None, &default_session_name(None, None, &[]));
         }
 
         self.rebuild_sidebar();
 
         let last = self.imp().settings.inner().string("last-selected");
         let to_open = if last.is_empty() {
-            self.imp().order.borrow().first().cloned()
+            self.session_order().first().cloned()
         } else {
             Some(last.to_string())
         };
@@ -220,9 +274,14 @@ impl TkWindow {
                 if window.imp().syncing.get() {
                     return;
                 }
-                let id = window.imp().order.borrow().get(index as usize).cloned();
-                if let Some(id) = id {
-                    window.open_session(&id);
+
+                let row = window.imp().rows.borrow().get(index as usize).cloned();
+                match row {
+                    Some(Row::Session(id)) => window.open_session(&id),
+                    // The placeholder of an empty folder is a button: it fills
+                    // the folder it stands in.
+                    Some(Row::Placeholder(folder)) => window.new_session_in(Some(&folder)),
+                    None => {}
                 }
             }
         ));
@@ -237,7 +296,8 @@ impl TkWindow {
             }
         ));
 
-        imp.sidebar.set_menu_model(Some(&session_menu()));
+        // The row menu names the folders a session can be moved to, so it is
+        // built with the rows in `rebuild_sidebar` rather than once here.
 
         // Typing narrows the list; the filter reads each row's title, which is the
         // session's name.
@@ -268,11 +328,26 @@ impl TkWindow {
         }
 
         let needle = text.to_lowercase();
-        let filter = gtk::CustomFilter::new(move |item| {
-            item.downcast_ref::<adw::SidebarItem>()
-                .and_then(|item| item.title())
-                .is_some_and(|title| title.to_lowercase().contains(&needle))
-        });
+        let filter = gtk::CustomFilter::new(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            false,
+            move |item| {
+                let Some(item) = item.downcast_ref::<adw::SidebarItem>() else {
+                    return false;
+                };
+
+                // A placeholder is not a session, so searching must never offer
+                // it, however well "New Session" matches what was typed.
+                if window.is_placeholder(item) {
+                    return false;
+                }
+
+                item.title()
+                    .is_some_and(|title| title.to_lowercase().contains(&needle))
+            }
+        ));
 
         imp.sidebar.set_filter(Some(&filter));
     }
@@ -311,7 +386,17 @@ impl TkWindow {
                     .and_then(|candidate| candidate.downcast::<adw::SidebarItem>().ok())
                     .is_some_and(|candidate| &candidate == item)
             })
-            .and_then(|index| self.imp().order.borrow().get(index as usize).cloned())
+            .and_then(|index| self.session_id_at(index as usize))
+    }
+
+    /// Whether a row is the placeholder of an empty folder rather than a
+    /// session.
+    fn is_placeholder(&self, item: &adw::SidebarItem) -> bool {
+        self.imp()
+            .placeholders
+            .borrow()
+            .iter()
+            .any(|placeholder| placeholder == item)
     }
 
     /// Rebuilds the sidebar from the stored tree.
@@ -336,17 +421,37 @@ impl TkWindow {
 
         imp.syncing.set(true);
         imp.sidebar.remove_all();
+        imp.placeholders.borrow_mut().clear();
 
-        let mut order: Vec<String> = Vec::new();
+        let mut rows: Vec<Row> = Vec::new();
         let has_folders = !layout.folders.is_empty();
+
+        // The folders a session can be moved to change with every rebuild, so
+        // the menus that name them are rebuilt with the rows.
+        let destinations = folder_destinations(&layout);
+        imp.sidebar
+            .set_menu_model(Some(&session_menu(&destinations)));
 
         for (folder, sessions) in &layout.folders {
             let section = adw::SidebarSection::new();
             section.set_title(Some(&folder.name()));
 
-            for session in sessions {
-                section.append(self.sidebar_item(session, &running));
-                order.push(session.id().to_owned());
+            if sessions.is_empty() {
+                // Nothing to act on but the folder itself, so the menu says only
+                // what applies to a folder.
+                section.set_menu_model(Some(&folder_menu(folder.id(), None)));
+
+                let item = placeholder_item(&folder.name());
+                section.append(item.clone());
+                imp.placeholders.borrow_mut().push(item);
+                rows.push(Row::Placeholder(folder.id().to_owned()));
+            } else {
+                section.set_menu_model(Some(&folder_menu(folder.id(), Some(&destinations))));
+
+                for session in sessions {
+                    section.append(self.sidebar_item(session, &running));
+                    rows.push(Row::Session(session.id().to_owned()));
+                }
             }
 
             imp.sidebar.append(section);
@@ -360,20 +465,18 @@ impl TkWindow {
 
             for session in &layout.scratch {
                 section.append(self.sidebar_item(session, &running));
-                order.push(session.id().to_owned());
+                rows.push(Row::Session(session.id().to_owned()));
             }
 
             imp.sidebar.append(section);
         }
 
-        *imp.order.borrow_mut() = order;
+        *imp.rows.borrow_mut() = rows;
 
         // Keep the selection on the same session across a rebuild.
         let selected = previously_selected.or_else(|| self.running_session_id());
-        if let Some(id) = selected {
-            if let Some(index) = imp.order.borrow().iter().position(|other| *other == id) {
-                imp.sidebar.set_selected(index as u32);
-            }
+        if let Some(index) = selected.and_then(|id| self.row_index_of(&id)) {
+            imp.sidebar.set_selected(index as u32);
         }
 
         imp.syncing.set(false);
@@ -481,7 +584,7 @@ impl TkWindow {
         let id = page.session_id();
 
         imp.syncing.set(true);
-        if let Some(index) = imp.order.borrow().iter().position(|other| *other == id) {
+        if let Some(index) = self.row_index_of(&id) {
             imp.sidebar.set_selected(index as u32);
         }
         imp.syncing.set(false);
@@ -531,6 +634,15 @@ impl TkWindow {
             let tab_page = imp.tab_view.page(&page);
             imp.tab_view.set_selected_page(&tab_page);
             page.focus_terminal();
+
+            // A page that never held a pty is a start that failed — an agent
+            // that was not there, a container that had gone, a session written
+            // a moment before. Selecting it again asks once more, rather than
+            // handing back the same dead terminal for the rest of the session.
+            if !page.has_attached() {
+                self.start_and_attach(id);
+            }
+
             return;
         }
 
@@ -574,13 +686,7 @@ impl TkWindow {
         imp.pages.borrow_mut().insert(id.to_owned(), page.clone());
         imp.tab_view.set_selected_page(&tab_page);
 
-        // Start is harmless when the session is already running — the agent says
-        // so and the attach that follows succeeds anyway.
-        self.request(&Request::Start {
-            id: id.to_owned(),
-            spec: None,
-        });
-        self.attach_session(id);
+        self.start_and_attach(id);
 
         self.rebuild_sidebar();
         page.focus_terminal();
@@ -759,6 +865,25 @@ impl TkWindow {
             self,
             async move { window.rebuild_sidebar() }
         ));
+    }
+
+    /// Asks the agent to start a session and to hand over its pty.
+    ///
+    /// Start is harmless when the session is already running — the agent says so
+    /// and the attach that follows succeeds anyway.
+    fn start_and_attach(&self, id: &str) {
+        // The agent reads the session tree from GSettings itself, and a write
+        // made here is not visible in another process until the settings backend
+        // has committed it. Without this, a session created and opened in one
+        // action — every entry in the New menu does exactly that — is "no such
+        // session" to the agent.
+        self.imp().store.flush();
+
+        self.request(&Request::Start {
+            id: id.to_owned(),
+            spec: None,
+        });
+        self.attach_session(id);
     }
 
     /// Asks the agent for a session's pty, at whatever size its page is now.
@@ -999,7 +1124,14 @@ impl TkWindow {
                     .as_ref()
                     .and_then(|id| self.imp().pages.borrow().get(id).cloned())
                 {
-                    page.show_notice(&message);
+                    // A page with no pty is not coming back by itself, and
+                    // selecting the session again now retries: say so, rather
+                    // than leaving an empty terminal and no way forward.
+                    if page.has_attached() {
+                        page.show_notice(&message);
+                    } else {
+                        page.show_notice(&format!("{message} · select the session again to retry"));
+                    }
                 }
                 self.report(&message);
             }
@@ -1013,17 +1145,17 @@ impl TkWindow {
             return;
         };
 
-        let id = self.imp().order.borrow().get(index).cloned();
-        if let Some(id) = id {
-            self.open_session(&id);
+        // Positions count sessions, not rows: the placeholder of an empty folder
+        // is not somewhere `Ctrl+2` can land.
+        if let Some(id) = self.session_order().get(index) {
+            self.open_session(id);
         }
     }
 
     /// Moves the selection through the sidebar. Stops at the ends rather than
     /// wrapping, so holding the key cannot cycle past what you were reading.
     fn step_session(&self, delta: isize) {
-        let imp = self.imp();
-        let order = imp.order.borrow().clone();
+        let order = self.session_order();
         if order.is_empty() {
             return;
         }
@@ -1138,8 +1270,45 @@ impl TkWindow {
             gio::ActionEntry::builder("session-new")
                 .activate(|window: &Self, _, _| window.new_session())
                 .build(),
+            gio::ActionEntry::builder("session-new-prompt")
+                .activate(|window: &Self, _, _| window.prompt_new_session())
+                .build(),
             gio::ActionEntry::builder("folder-new")
                 .activate(|window: &Self, _, _| window.new_folder())
+                .build(),
+            // The folder actions carry the folder's id, because the row a menu
+            // was opened on says which folder it is and nothing else does.
+            gio::ActionEntry::builder("folder-rename")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(id) = parameter.and_then(glib::Variant::str) {
+                        window.rename_folder(id);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("folder-delete")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(id) = parameter.and_then(glib::Variant::str) {
+                        window.delete_folder(id);
+                    }
+                })
+                .build(),
+            gio::ActionEntry::builder("folder-new-session")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    if let Some(id) = parameter.and_then(glib::Variant::str) {
+                        window.new_session_in(Some(id));
+                    }
+                })
+                .build(),
+            // An empty target means no folder at all, which is Scratch.
+            gio::ActionEntry::builder("session-move-to-folder")
+                .parameter_type(Some(glib::VariantTy::STRING))
+                .activate(|window: &Self, _, parameter| {
+                    let folder = parameter.and_then(glib::Variant::str).unwrap_or_default();
+                    window.move_session_to_folder(folder);
+                })
                 .build(),
             // Named variants skip the dialog. They exist for scripting and for
             // the smoke test, and are what a future `terminalkoctl` will drive.
@@ -1335,6 +1504,7 @@ impl TkWindow {
 
         let first = gio::Menu::new();
         first.append(Some("New _Session"), Some("win.session-new"));
+        first.append(Some("New _Named Session…"), Some("win.session-new-prompt"));
         first.append(Some("New _Folder"), Some("win.folder-new"));
         menu.append_section(None, &first);
 
@@ -1397,12 +1567,14 @@ impl TkWindow {
     /// configured to do is left alone, because starting something once is not the
     /// same as asking for it every time.
     fn start_container_then_session(&self, id: &str) {
+        // Before StartContainer, not only inside `start_and_attach` below: the
+        // agent looks this session up in the configuration for that request too,
+        // and it may not have reached it yet. Flushing twice costs nothing — the
+        // second one has nothing left to wait for.
+        self.imp().store.flush();
+
         self.request(&Request::StartContainer { id: id.to_owned() });
-        self.request(&Request::Start {
-            id: id.to_owned(),
-            spec: None,
-        });
-        self.attach_session(id);
+        self.start_and_attach(id);
     }
 
     fn create_ssh_session(&self, host: &str) {
@@ -1441,7 +1613,66 @@ impl TkWindow {
         self.open_session(session.id());
     }
 
+    /// Creates a session and opens it, asking nothing.
+    ///
+    /// The name comes from the directory the session will start in, because a
+    /// dialog between the keystroke and the terminal is the thing this is meant
+    /// to remove. The name is not final: `F2` renames, and
+    /// `Ctrl+Shift+Alt+T` still asks up front for the times the name matters
+    /// more than the keystroke.
     fn new_session(&self) {
+        self.new_session_in(None);
+    }
+
+    /// The same, in a named folder: what the placeholder row of an empty folder
+    /// and the folder menu do. `None` means the folder the selection is in.
+    fn new_session_in(&self, folder: Option<&str>) {
+        let cwd = self.inheritable_cwd();
+        let taken: Vec<String> = self
+            .store()
+            .layout()
+            .sessions()
+            .iter()
+            .map(Session::name)
+            .collect();
+        let home = glib::home_dir();
+        let name = default_session_name(cwd.as_deref(), home.to_str(), &taken);
+
+        // A new session joins the folder it was asked for, else the folder the
+        // selection is in, which is almost always what was meant. The directory
+        // is written before the session is opened, so it starts where its name
+        // says it is.
+        let session = match folder {
+            Some(folder) => self.store().create_session(Some(folder), &name),
+            None => self.add_session(&name),
+        };
+        if let Some(cwd) = &cwd {
+            session.set_cwd(Some(cwd));
+        }
+
+        self.rebuild_sidebar();
+        self.open_session(session.id());
+    }
+
+    /// Where a new session should start: where the selected session actually is.
+    ///
+    /// Only a **local** session lends its directory. A path reported by an ssh or
+    /// container session names a directory on the other side of the connection,
+    /// and dropping a new local session into a root session's directory is not
+    /// something to do by default. A shell that reports nothing through OSC 7
+    /// simply lends nothing.
+    fn inheritable_cwd(&self) -> Option<String> {
+        let id = self.selected_session_id()?;
+        if self.store().session(&id).kind() != SessionKind::Local {
+            return None;
+        }
+
+        self.selected_page()?.current_directory()
+    }
+
+    /// Creates a session under a name that was typed, the way `Ctrl+Shift+T` used
+    /// to before it stopped asking.
+    fn prompt_new_session(&self) {
         glib::spawn_future_local(glib::clone!(
             #[weak(rename_to = window)]
             self,
@@ -1450,8 +1681,6 @@ impl TkWindow {
                     return;
                 };
 
-                // A new session joins the folder the selection is in, which is
-                // almost always what was meant.
                 window.create_session(&name);
             }
         ));
@@ -1469,6 +1698,75 @@ impl TkWindow {
                 window.rebuild_sidebar();
             }
         ));
+    }
+
+    /// Renames a folder. The id comes from the menu the folder's heading owns,
+    /// so this never has to guess which folder was meant.
+    fn rename_folder(&self, id: &str) {
+        let folder = self.store().folder(id);
+
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let Some(name) = window
+                    .prompt("Rename Folder", &folder.name(), "_Rename")
+                    .await
+                else {
+                    return;
+                };
+
+                folder.set_name(&name);
+                window.rebuild_sidebar();
+            }
+        ));
+    }
+
+    /// Deletes a folder, asking whether its sessions go with it. The model does
+    /// not guess, so neither does this.
+    fn delete_folder(&self, id: &str) {
+        let store = self.store();
+        let folder = store.folder(id);
+        let sessions = folder.session_ids();
+        let id = id.to_owned();
+
+        glib::spawn_future_local(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            async move {
+                let Some(keep) = window
+                    .confirm_delete_folder(&folder.name(), &sessions)
+                    .await
+                else {
+                    return;
+                };
+
+                // Sessions deleted with the folder are closed first, the way
+                // deleting one on its own does: a page whose session no longer
+                // exists has nothing behind it.
+                if !keep {
+                    for session in &sessions {
+                        window.close_session(session);
+                    }
+                }
+
+                window.store().delete_folder(&id, keep);
+                window.rebuild_sidebar();
+            }
+        ));
+    }
+
+    /// Moves a session into a folder, or out of every folder when `folder` is
+    /// empty. It goes to the end of what it joins.
+    fn move_session_to_folder(&self, folder: &str) {
+        let Some(session) = self.target_session() else {
+            return;
+        };
+
+        let folder = (!folder.is_empty()).then_some(folder);
+        self.store().move_session(session.id(), folder, usize::MAX);
+        self.rebuild_sidebar();
+        self.refresh_accents();
     }
 
     /// Opens the settings for a session. Changes apply as they are made, so the
@@ -1588,8 +1886,18 @@ impl TkWindow {
             .activates_default(true)
             .build();
 
-        let dialog = adw::AlertDialog::new(Some(heading), None);
-        dialog.set_extra_child(Some(&entry));
+        // A name that is already there is a starting point to replace, so it
+        // starts selected: typing overwrites it, Enter keeps it.
+        entry.select_region(0, -1);
+
+        // Typing belongs in the name, not on the confirm button, so the entry
+        // is named as the dialog's focus widget before the dialog is shown.
+        let dialog = adw::AlertDialog::builder()
+            .heading(heading)
+            .extra_child(&entry)
+            .focus_widget(&entry)
+            .build();
+
         dialog.add_responses(&[("cancel", "_Cancel"), ("confirm", confirm)]);
         dialog.set_response_appearance("confirm", adw::ResponseAppearance::Suggested);
         dialog.set_default_response(Some("confirm"));
@@ -1614,6 +1922,41 @@ impl TkWindow {
         dialog.set_close_response("cancel");
 
         dialog.choose_future(Some(self)).await == "delete"
+    }
+
+    /// Asks what deleting a folder should do with the sessions in it. `Some(true)`
+    /// keeps them as unfiled, `Some(false)` deletes them, `None` cancels.
+    ///
+    /// An empty folder has nothing to decide, so it is a plain confirmation.
+    async fn confirm_delete_folder(&self, name: &str, sessions: &[String]) -> Option<bool> {
+        let dialog = adw::AlertDialog::new(Some(&format!("Delete folder “{name}”?")), None);
+
+        if sessions.is_empty() {
+            dialog.add_responses(&[("cancel", "_Cancel"), ("keep", "_Delete")]);
+        } else {
+            let count = sessions.len();
+            let plural = if count == 1 { "session" } else { "sessions" };
+            dialog.set_body(&format!(
+                "It holds {count} {plural}. They can be kept, and then appear \
+                 under Scratch, or be deleted with the folder."
+            ));
+            dialog.add_responses(&[
+                ("cancel", "_Cancel"),
+                ("keep", "_Keep Sessions"),
+                ("delete", "Delete _Sessions"),
+            ]);
+            dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        }
+
+        dialog.set_response_appearance("keep", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+
+        match dialog.choose_future(Some(self)).await.as_str() {
+            "keep" => Some(true),
+            "delete" => Some(false),
+            _ => None,
+        }
     }
 
     /// Pastes, asking first when the clipboard holds something that would run
@@ -1704,7 +2047,7 @@ impl TkWindow {
 }
 
 /// The context menu for a session row.
-fn session_menu() -> gio::Menu {
+fn session_menu(destinations: &[(String, String)]) -> gio::Menu {
     let menu = gio::Menu::new();
 
     let section = gio::Menu::new();
@@ -1716,6 +2059,7 @@ fn session_menu() -> gio::Menu {
     section.append(Some("_Rename…"), Some("win.session-rename"));
     section.append(Some("_Settings…"), Some("win.session-edit"));
     section.append_submenu(Some("Set _Colour"), &colour_menu());
+    section.append_submenu(Some("Move to _Folder"), &move_menu(destinations));
     section.append(Some("Move _Up"), Some("win.session-move-up"));
     section.append(Some("Move _Down"), Some("win.session-move-down"));
     menu.append_section(None, &section);
@@ -1725,6 +2069,72 @@ fn session_menu() -> gio::Menu {
     menu.append_section(None, &section);
 
     menu
+}
+
+/// The context menu for a row in a folder: what a session row offers, plus what
+/// the folder itself offers. `destinations` is absent for an empty folder, whose
+/// only row is the placeholder — there is no session there to act on.
+fn folder_menu(id: &str, destinations: Option<&[(String, String)]>) -> gio::Menu {
+    let menu = gio::Menu::new();
+
+    if let Some(destinations) = destinations {
+        let sessions = session_menu(destinations);
+        for index in 0..sessions.n_items() {
+            menu.append_item(&gio::MenuItem::from_model(&sessions, index));
+        }
+    }
+
+    let section = gio::Menu::new();
+    for (label, action) in [
+        ("New Session _Here", "win.folder-new-session"),
+        ("Rena_me Folder…", "win.folder-rename"),
+        ("Delete _Folder…", "win.folder-delete"),
+    ] {
+        let item = gio::MenuItem::new(Some(label), None);
+        item.set_action_and_target_value(Some(action), Some(&id.to_variant()));
+        section.append_item(&item);
+    }
+    menu.append_section(Some("Folder"), &section);
+
+    menu
+}
+
+/// Where a session can be moved: every folder, plus Scratch as the empty id.
+fn folder_destinations(layout: &terminalko_config::Layout) -> Vec<(String, String)> {
+    layout
+        .folders
+        .iter()
+        .map(|(folder, _)| (folder.id().to_owned(), folder.name()))
+        .collect()
+}
+
+fn move_menu(destinations: &[(String, String)]) -> gio::Menu {
+    let menu = gio::Menu::new();
+
+    let scratch = gio::MenuItem::new(Some(SCRATCH_TITLE), None);
+    scratch.set_action_and_target_value(Some("win.session-move-to-folder"), Some(&"".to_variant()));
+    menu.append_item(&scratch);
+
+    for (id, name) in destinations {
+        let item = gio::MenuItem::new(Some(name), None);
+        item.set_action_and_target_value(
+            Some("win.session-move-to-folder"),
+            Some(&id.to_variant()),
+        );
+        menu.append_item(&item);
+    }
+
+    menu
+}
+
+/// The one row an empty folder has, so that the folder is drawn at all — and so
+/// that there is something to click to fill it.
+fn placeholder_item(folder: &str) -> adw::SidebarItem {
+    adw::SidebarItem::builder()
+        .title("New Session")
+        .icon_name("list-add-symbolic")
+        .tooltip(format!("Add a session to “{folder}”"))
+        .build()
 }
 
 fn colour_menu() -> gio::Menu {
