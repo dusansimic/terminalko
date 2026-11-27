@@ -105,23 +105,21 @@ impl Drop for Harness {
 }
 
 /// The agent binary. `CARGO_BIN_EXE_*` only covers this crate's own binaries, so
-/// it is found beside the test executable, which is where cargo puts every
-/// binary of the workspace.
+/// it is found by walking up from the test executable to the directory that
+/// holds the workspace binaries. That is `target/<profile>` whether the test
+/// executable sits in `deps/` or in a per-package build directory.
 fn agent_program() -> PathBuf {
     let test = std::env::current_exe().expect("the test executable has a path");
-    let target = test
-        .parent()
-        .and_then(Path::parent)
-        .expect("tests live in target/<profile>/deps");
-    let program = target.join("terminalko-agent");
 
-    assert!(
-        program.is_file(),
-        "{} is missing; run `cargo build --workspace` first",
-        program.display()
-    );
-
-    program
+    test.ancestors()
+        .map(|dir| dir.join("terminalko-agent"))
+        .find(|program| program.is_file())
+        .unwrap_or_else(|| {
+            panic!(
+                "terminalko-agent is not in any parent directory of {}; run `cargo build --workspace` first",
+                test.display()
+            )
+        })
 }
 
 fn socket_exists(runtime: &Path) -> bool {

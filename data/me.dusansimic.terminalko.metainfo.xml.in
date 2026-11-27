@@ -21,9 +21,9 @@
 
   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
 
-  <url type="homepage">https://git.d4s4.xyz/dusan/terminalko</url>
-  <url type="bugtracker">https://git.d4s4.xyz/dusan/terminalko/issues</url>
-  <url type="vcs-browser">https://git.d4s4.xyz/dusan/terminalko</url>
+  <url type="homepage">https://github.com/dusansimic/terminalko</url>
+  <url type="bugtracker">https://github.com/dusansimic/terminalko/issues</url>
+  <url type="vcs-browser">https://github.com/dusansimic/terminalko</url>
 
   <categories>
     <category>System</category>

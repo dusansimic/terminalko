@@ -8,7 +8,7 @@ edition = "2024"
 rust-version = "1.85"
 license = "BSD-2-Clause"
 authors = ["Dušan Simić <dusan.simic1810@gmail.com>"]
-repository = "https://git.d4s4.xyz/dusan/terminalko"
+repository = "https://github.com/dusansimic/terminalko"
 
 [profile.release]
 lto = "thin"
