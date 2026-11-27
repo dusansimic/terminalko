@@ -206,7 +206,7 @@ put in a folder.
   same five hundred sessions in one section instead of twenty halves the rest to
   83 ms, so sections cost about as much as the rows in them, and the renderer
   barely matters — cairo and the GL renderer are within 10% of each other. That is
-  what makes issue [#1](https://git.d4s4.xyz/dusan/terminalko/issues/1) the fix
+  what makes issue [#1](https://github.com/dusansimic/terminalko/issues/1) the fix
   rather than caching the model: a `GtkListView` builds widgets only for the rows
   on screen and can update them in place.
 * **Selection survives a rebuild**: the selected session is found again by id,
@@ -221,7 +221,7 @@ put in a folder.
 * **Positions count sessions, not rows.** `Ctrl+2` opens the second session,
   never a placeholder, and stepping with `Alt+Up`/`Alt+Down` walks sessions only.
 * **Drag-and-drop reordering is not implemented** — issue
-  [#1](https://git.d4s4.xyz/dusan/terminalko/issues/1). `AdwSidebar` exposes drop
+  [#1](https://github.com/dusansimic/terminalko/issues/1). `AdwSidebar` exposes drop
   signals but no per-row drag source, so dragging rows would mean replacing it
   with a hand-built `GtkListView`. Reordering is by menu for now; this is the
   one part of the sidebar plan not yet met.

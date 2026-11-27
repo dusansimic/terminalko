@@ -15,7 +15,7 @@ Release:        1%{?dist}
 Summary:        A terminal emulator organised around sessions
 
 License:        BSD-2-Clause
-URL:            https://git.d4s4.xyz/dusan/terminalko
+URL:            https://github.com/dusansimic/terminalko
 Source0:        %{name}-%{version}.tar.xz
 
 BuildRequires:  meson >= 1.5.0

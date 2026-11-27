@@ -1,4 +1,4 @@
-# Forgejo Actions. The same file works on GitHub Actions under .github/workflows/.
+# GitHub Actions.
 name: CI
 
 on:
