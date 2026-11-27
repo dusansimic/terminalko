@@ -52,7 +52,6 @@ comes before the spec.
 | [#15](https://github.com/dusansimic/terminalko/issues/15) | man pages and `--help` for every binary |
 | [#16](https://github.com/dusansimic/terminalko/issues/16) | `terminalkoctl list --json` |
 | [#18](https://github.com/dusansimic/terminalko/issues/18) | socket-activate the agent |
-| [#20](https://github.com/dusansimic/terminalko/issues/20) | set up a CI runner |
 
 **Speculative, nobody has asked for these**
 
