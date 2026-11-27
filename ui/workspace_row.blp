@@ -1,0 +1,67 @@
+using Gtk 4.0;
+
+template $TkWorkspaceRow: ListBoxRow {
+  // So that the stripe follows the row's rounded corners.
+  overflow: hidden;
+
+  styles [
+    "tk-workspace-row",
+  ]
+
+  child: Box {
+    Box stripe {
+      styles [
+        "tk-workspace-stripe",
+      ]
+    }
+
+    Box {
+      orientation: vertical;
+      spacing: 2;
+      hexpand: true;
+      margin-top: 8;
+      margin-bottom: 8;
+      margin-start: 10;
+      margin-end: 12;
+
+      Box {
+        spacing: 6;
+
+        Label name_label {
+          xalign: 0;
+          ellipsize: end;
+
+          styles [
+            "heading",
+          ]
+        }
+
+        Box attention_dot {
+          visible: false;
+          valign: center;
+          tooltip-text: _("A tab rang");
+
+          styles [
+            "tk-attention-dot",
+          ]
+        }
+      }
+
+      Label description_label {
+        xalign: 0;
+        ellipsize: end;
+      }
+
+      Label cwd_label {
+        xalign: 0;
+        ellipsize: start;
+
+        styles [
+          "caption",
+          "monospace",
+          "dim-label",
+        ]
+      }
+    }
+  };
+}

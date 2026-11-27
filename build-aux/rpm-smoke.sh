@@ -1,8 +1,8 @@
 #!/bin/sh
 # Smoke test for a *built package*. Extracts an rpm into a throwaway prefix and
-# drives the binaries out of it, so a packaging mistake fails here: a schema left
-# out of %files, a desktop entry that does not validate, an agent the window
-# cannot find, the wrong application ID.
+# drives the binary out of it, so a packaging mistake fails here: a schema left
+# out of %files, a desktop entry that does not validate, the wrong application
+# ID.
 #
 # build-aux/smoke.sh cannot see any of that — it drives target/debug, where every
 # file is present whether or not the package ships it.
@@ -40,7 +40,6 @@ failures=0
 # with every check passing.
 cleanup() {
   if [ -n "${app:-}" ]; then kill "$app" 2>/dev/null || true; fi
-  if [ -n "${agent:-}" ]; then kill "$agent" 2>/dev/null || true; fi
   rm -rf "$work" || true
 }
 trap cleanup EXIT
@@ -48,31 +47,29 @@ trap cleanup EXIT
 (cd "$work" && rpm2cpio "$rpm_file" | cpio -idm --quiet)
 prefix="$work/usr"
 
-for binary in terminalko terminalko-agent terminalkoctl; do
-  if [ ! -x "$prefix/bin/$binary" ]; then
-    echo "FAIL: the package has no $binary"
-    exit 1
-  fi
-  if ldd "$prefix/bin/$binary" | grep -q 'not found'; then
-    echo "FAIL: $binary has unresolved libraries:"
-    ldd "$prefix/bin/$binary" | grep 'not found'
-    failures=$((failures + 1))
-  fi
-done
-echo "ok: three binaries, every library resolved"
+if [ ! -x "$prefix/bin/terminalko" ]; then
+  echo "FAIL: the package has no terminalko binary"
+  exit 1
+fi
+if ldd "$prefix/bin/terminalko" | grep -q 'not found'; then
+  echo "FAIL: terminalko has unresolved libraries:"
+  ldd "$prefix/bin/terminalko" | grep 'not found'
+  failures=$((failures + 1))
+fi
+echo "ok: the binary is there, every library resolved"
 
 # GLib treats a missing schema as fatal, so a schema left out of %files shows up
-# the moment the window touches a session. Compiling here is what an installed
+# the moment the window touches a workspace. Compiling here is what an installed
 # package gets from its %post.
 schema_dir="$prefix/share/glib-2.0/schemas"
-for schema in me.dusansimic.terminalko me.dusansimic.terminalko.folder me.dusansimic.terminalko.session; do
+for schema in me.dusansimic.terminalko me.dusansimic.terminalko.workspace; do
   if [ ! -f "$schema_dir/$schema.gschema.xml" ]; then
     echo "FAIL: the package has no $schema schema"
     exit 1
   fi
 done
 glib-compile-schemas "$schema_dir"
-echo "ok: three schemas, and they compile"
+echo "ok: both schemas, and they compile"
 
 desktop_file="$prefix/share/applications/me.dusansimic.terminalko.desktop"
 if [ ! -f "$desktop_file" ]; then
@@ -93,13 +90,11 @@ icon=$(sed -n 's/^Icon=//p' "$desktop_file")
 }
 echo "ok: desktop entry valid, and it points at what the package ships"
 
-for page in terminalko terminalko-agent terminalkoctl; do
-  [ -f "$prefix/share/man/man1/$page.1" ] || [ -f "$prefix/share/man/man1/$page.1.gz" ] || {
-    echo "FAIL: no man page for $page"
-    failures=$((failures + 1))
-  }
-done
-echo "ok: man pages present"
+[ -f "$prefix/share/man/man1/terminalko.1" ] || [ -f "$prefix/share/man/man1/terminalko.1.gz" ] || {
+  echo "FAIL: no man page for terminalko"
+  failures=$((failures + 1))
+}
+echo "ok: man page present"
 
 config_dir="$work/config"
 mkdir -p "$config_dir"
@@ -109,11 +104,6 @@ export GSETTINGS_SCHEMA_DIR="$schema_dir"
 # The keyfile backend needs no service, so writes are isolated and observable;
 # dconf's are proxied to a service that would not see this environment.
 export GSETTINGS_BACKEND=keyfile
-# A runtime directory of its own, so this cannot reach — or leave sessions in —
-# the real agent. Not XDG_RUNTIME_DIR: the Wayland socket lives there.
-export TK_RUNTIME_DIR="$work/runtime"
-mkdir -p "$TK_RUNTIME_DIR"
-export TK_AGENT_PATH="$prefix/bin/terminalko-agent"
 # A private bus has no accessibility bus and GTK warns when it cannot reach one,
 # which fatal-warnings would turn into an abort. The Vulkan renderer reports
 # VK_SUBOPTIMAL_KHR as a warning while a surface is resizing, for the same
@@ -135,12 +125,6 @@ chmod +x "$idle"
 # a paste guard still on would open a modal dialog that blocks the window from
 # closing at the end.
 gsettings set $bus paste-guard false
-
-# Started explicitly with a short idle timeout, rather than letting the window
-# start one that would outlive this script by five minutes.
-SHELL="$idle" "$prefix/bin/terminalko-agent" --idle-timeout 5 \
-  >"$work/agent-out" 2>"$work/agent-err" &
-agent=$!
 
 SHELL="$idle" G_DEBUG=fatal-warnings "$prefix/bin/terminalko" \
   >"$work/out" 2>"$work/err" &
@@ -169,29 +153,14 @@ activate() {
     --method org.gtk.Actions.Activate "$1" "[]" "{}" >/dev/null
 }
 
-# Enough to touch the session tree, the schemas and a template built from the
+# Enough to touch the workspace list, the schemas and a template built from the
 # resource bundle. The full action surface is smoke.sh's job.
 activate zoom-in
 activate zoom-reset
-activate session-overview
+activate toggle-sidebar
 sleep 0.3
-activate session-overview
+activate toggle-sidebar
 echo "ok: the packaged window took its actions"
-
-# The first run has to leave a usable session behind, and the packaged command
-# line has to reach the packaged agent and see it.
-sleep 1
-if ! "$prefix/bin/terminalkoctl" list > "$work/ctl-out" 2>&1; then
-  echo "FAIL: terminalkoctl list failed:"
-  cat "$work/ctl-out"
-  failures=$((failures + 1))
-elif ! grep -q attached "$work/ctl-out"; then
-  echo "FAIL: terminalkoctl sees no attached session:"
-  cat "$work/ctl-out"
-  failures=$((failures + 1))
-else
-  echo "ok: the packaged terminalkoctl reached the packaged agent"
-fi
 
 # Through the action, so the window's close handler runs and saves what it saves.
 activate close
@@ -204,11 +173,12 @@ if [ -s "$work/err" ]; then
   failures=$((failures + 1))
 fi
 
-if [ "$(gsettings get $bus last-selected)" = "''" ]; then
-  echo "FAIL: the selected session was not remembered"
+# The first run creates a workspace, and closing remembers it as the selected one.
+if [ "$(gsettings get $bus last-workspace)" = "''" ]; then
+  echo "FAIL: the selected workspace was not remembered"
   failures=$((failures + 1))
 else
-  echo "ok: the session tree was written"
+  echo "ok: the workspace list was written"
 fi
 
 if [ "$failures" -ne 0 ]; then

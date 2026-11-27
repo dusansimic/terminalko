@@ -5,17 +5,17 @@
   <project_license>BSD-2-Clause</project_license>
 
   <name>Terminalko</name>
-  <summary>Work in terminal sessions you can organise</summary>
+  <summary>A terminal organised around workspaces</summary>
 
   <description>
     <p>
-      Terminalko is a terminal emulator built around sessions rather than tabs.
-      Sessions live in a vertical sidebar, can be grouped into folders, carry a
-      colour of their own, and can be configured once and started automatically.
+      Terminalko is a terminal emulator organised around workspaces. A workspace
+      has a name, a description, a default directory and a colour, and lives in a
+      vertical sidebar.
     </p>
     <p>
-      Sessions marked persistent keep running when their window closes, so
-      reopening Terminalko reattaches to the work already in progress.
+      Each workspace owns its own tabs, which start in its directory. Right-click
+      a workspace to open a tab, change its settings, move it or remove it.
     </p>
   </description>
 
@@ -33,7 +33,8 @@
   <keywords>
     <keyword>shell</keyword>
     <keyword>command line</keyword>
-    <keyword>session</keyword>
+    <keyword>workspace</keyword>
+    <keyword>tab</keyword>
   </keywords>
 
   <provides>
@@ -47,6 +48,16 @@
   </developer>
 
   <releases>
+    <release version="0.2.0" date="2026-11-27">
+      <description>
+        <p>
+          Terminalko is now organised around workspaces, each with its own tabs.
+          This is a breaking change: sessions, folders, ssh, container and root
+          sessions, the session agent and terminalkoctl are removed, and existing
+          sessions are not migrated.
+        </p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-08-18">
       <description>
         <p>First development milestone: a single terminal in a GTK4 window.</p>

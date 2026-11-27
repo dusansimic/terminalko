@@ -92,8 +92,8 @@ pub fn all() -> &'static [Palette] {
 
 /// Terminalko's own palette, drawn from the GNOME HIG palette so that terminal
 /// output sits inside the rest of the desktop rather than beside it. The
-/// accents match the ones the session sidebar uses, so a session's colour and
-/// its terminal output agree.
+/// accents match the ones the workspace sidebar uses, so a workspace's colour
+/// and its terminal output agree.
 ///
 /// Every value is a named HIG step, except the cyans, which the HIG does not
 /// define — see [`crate::accent`] for how those are derived.

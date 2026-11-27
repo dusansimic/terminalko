@@ -1,19 +1,18 @@
 //! Typed access to Terminalko's GSettings.
 //!
-//! Terminalko has no configuration file: preferences and the session tree live
-//! in GSettings (dconf), and the GUI is the only writer. This crate is the one
-//! place that knows key names, so the GUI, the agent and the CLI cannot drift
-//! apart.
+//! Terminalko has no configuration file: preferences and the workspace list
+//! live in GSettings (dconf), and the GUI is the only writer. This crate is the
+//! one place that knows key names, so they cannot drift apart.
 
 use gio::prelude::*;
 
-pub mod naming;
-pub mod session;
+pub mod workspace;
 
-pub use naming::default_session_name;
-pub use session::{
-    ContainerRuntime, Escalation, Folder, Layout, RestartPolicy, Session, SessionKind, Store,
-    TidyReport,
+#[cfg(test)]
+mod testing;
+
+pub use workspace::{
+    ACCENT_NAMES, WORKSPACE_SCHEMA_ID, Workspace, WorkspaceDraft, Workspaces, next_colour,
 };
 
 /// Directory holding the schemas compiled by this crate's build script.
@@ -258,19 +257,6 @@ impl Settings {
         self.write("paste-guard", self.0.set_boolean("paste-guard", guard));
     }
 
-    /// How long the agent keeps running with no windows and no sessions.
-    #[must_use]
-    pub fn agent_idle_timeout(&self) -> u32 {
-        self.0.uint("agent-idle-timeout")
-    }
-
-    pub fn set_agent_idle_timeout(&self, seconds: u32) {
-        self.write(
-            "agent-idle-timeout",
-            self.0.set_uint("agent-idle-timeout", seconds),
-        );
-    }
-
     #[must_use]
     pub fn paste_guard(&self) -> bool {
         self.0.boolean("paste-guard")
@@ -325,8 +311,7 @@ mod tests {
 
     #[test]
     fn preferences_survive_a_round_trip() {
-        // Shares the session model's environment setup and lock.
-        session::tests::with_settings(|settings| {
+        testing::with_settings(|settings| {
             settings.set_use_system_font(false);
             settings.set_font("Fira Code 12");
             settings.set_font_scale(9.0);
@@ -338,7 +323,6 @@ mod tests {
             settings.set_audible_bell(false);
             settings.set_visual_bell(true);
             settings.set_paste_guard(false);
-            settings.set_agent_idle_timeout(60);
 
             assert_eq!(settings.font(), "Fira Code 12");
             assert!(
@@ -353,13 +337,12 @@ mod tests {
             assert!(!settings.audible_bell());
             assert!(settings.visual_bell());
             assert!(!settings.paste_guard());
-            assert_eq!(settings.agent_idle_timeout(), 60);
         });
     }
 
     #[test]
     fn the_system_font_wins_while_it_is_asked_for() {
-        session::tests::with_settings(|settings| {
+        testing::with_settings(|settings| {
             settings.set_font("Fira Code 12");
             settings.set_use_system_font(true);
 
@@ -374,6 +357,10 @@ mod tests {
 
     #[test]
     fn missing_schema_is_reported_not_aborted() {
+        // The lock also sets GSETTINGS_SCHEMA_DIR. GLib caches the default
+        // schema source on first use, so looking anything up before that
+        // would hide the development schemas from every later test.
+        let _guard = testing::lock_backend();
         assert!(!schema_exists("me.dusansimic.terminalko.DoesNotExist"));
     }
 }

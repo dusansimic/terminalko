@@ -1,6 +1,6 @@
 //! Application preferences.
 //!
-//! Like the session editor, changes apply as they are made: GSettings is the
+//! Changes apply as they are made: GSettings is the
 //! truth and every open terminal is already watching it, so a confirmation step
 //! would only delay what the user can already see happening.
 
@@ -12,14 +12,6 @@ use gtk::glib;
 use terminalko_config::{CursorBlink, CursorShape, Settings, Theme};
 
 use crate::palette;
-
-/// Seconds in a minute, since the agent is configured in seconds and asked about
-/// in minutes.
-const MINUTE: u32 = 60;
-
-/// What the *Surviving Logout* row offers to copy. `loginctl` defaults to the
-/// calling user, so no name belongs in it.
-const LINGER_COMMAND: &str = "loginctl enable-linger";
 
 mod imp {
     use super::*;
@@ -51,10 +43,6 @@ mod imp {
         pub visual_bell_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
         pub paste_guard_row: TemplateChild<adw::SwitchRow>,
-        #[template_child]
-        pub idle_timeout_row: TemplateChild<adw::SpinRow>,
-        #[template_child]
-        pub linger_copy_button: TemplateChild<gtk::Button>,
 
         pub settings: Settings,
         /// Set while filling the dialog in, so that showing a value does not
@@ -151,10 +139,6 @@ impl TkPreferences {
         imp.audible_bell_row.set_active(settings.audible_bell());
         imp.visual_bell_row.set_active(settings.visual_bell());
         imp.paste_guard_row.set_active(settings.paste_guard());
-
-        imp.idle_timeout_row.set_value(f64::from(
-            settings.agent_idle_timeout().max(MINUTE) / MINUTE,
-        ));
 
         imp.loading.set(false);
     }
@@ -280,32 +264,6 @@ impl TkPreferences {
             move |row| {
                 let active = row.is_active();
                 dialog.apply(|settings| settings.set_paste_guard(active));
-            }
-        ));
-
-        imp.idle_timeout_row.connect_value_notify(glib::clone!(
-            #[weak(rename_to = dialog)]
-            self,
-            move |row| {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "the adjustment is bounded to 1..=1440"
-                )]
-                let minutes = row.value() as u32;
-                dialog.apply(|settings| settings.set_agent_idle_timeout(minutes * MINUTE));
-            }
-        ));
-
-        // Copied, never run: lingering is a change to the login manager's
-        // policy behind polkit, and a terminal that made it silently would be
-        // doing something the user did not ask for.
-        imp.linger_copy_button.connect_clicked(glib::clone!(
-            #[weak(rename_to = dialog)]
-            self,
-            move |button| {
-                button.clipboard().set_text(LINGER_COMMAND);
-                dialog.add_toast(adw::Toast::new("Copied"));
             }
         ));
     }

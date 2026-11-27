@@ -98,15 +98,8 @@
 
     <key name="sidebar-visible" type="b">
       <default>true</default>
-      <summary>Show the session sidebar</summary>
-      <description>Whether the vertical session list is shown.</description>
-    </key>
-
-    <key name="sidebar-width" type="i">
-      <range min="160" max="600"/>
-      <default>240</default>
-      <summary>Session sidebar width in pixels</summary>
-      <description>Width of the vertical session list.</description>
+      <summary>Show the workspace sidebar</summary>
+      <description>Whether the sidebar listing the workspaces is shown.</description>
     </key>
 
     <key name="window-width" type="i">
@@ -127,44 +120,21 @@
       <description>Whether the last closed window was maximised.</description>
     </key>
 
-    <key name="agent-idle-timeout" type="u">
-      <default>300</default>
-      <summary>Session agent idle timeout in seconds</summary>
+    <key name="workspaces" type="as">
+      <default>[]</default>
+      <summary>Ordered workspace identifiers</summary>
       <description>
-        How long the session agent keeps running once it has no clients and no
-        live sessions.
+        UUIDs of the workspaces, in display order. This list is the only index:
+        GSettings cannot enumerate relocatable schema instances, so a workspace
+        not listed here does not exist. Each has settings at
+        /me/dusansimic/terminalko/workspaces/UUID/.
       </description>
     </key>
 
-    <key name="folders" type="as">
-      <default>[]</default>
-      <summary>Ordered session folder identifiers</summary>
-      <description>
-        UUIDs of session folders, in display order. Each has settings at
-        /me/dusansimic/terminalko/folders/UUID/.
-      </description>
-    </key>
-
-    <key name="sessions" type="as">
-      <default>[]</default>
-      <summary>Every session identifier</summary>
-      <description>
-        Index of all sessions that exist. Needed because GSettings cannot
-        enumerate relocatable schema instances, and it lets a session orphaned by
-        a crash be found and adopted rather than left behind in dconf.
-      </description>
-    </key>
-
-    <key name="scratch-sessions" type="as">
-      <default>[]</default>
-      <summary>Ordered unfiled session identifiers</summary>
-      <description>UUIDs of sessions that belong to no folder, in display order.</description>
-    </key>
-
-    <key name="last-selected" type="s">
+    <key name="last-workspace" type="s">
       <default>''</default>
-      <summary>Last selected session</summary>
-      <description>UUID of the session selected when the window last closed.</description>
+      <summary>Last selected workspace</summary>
+      <description>UUID of the workspace selected when the window last closed.</description>
     </key>
 
   </schema>

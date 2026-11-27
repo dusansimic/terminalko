@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+
+  <!-- Relocatable: one instance per workspace, at
+       /me/dusansimic/terminalko/workspaces/UUID/ -->
+  <schema id="me.dusansimic.terminalko.workspace">
+
+    <key name="name" type="s">
+      <default>''</default>
+      <summary>Workspace name</summary>
+      <description>Shown as the row title in the workspace sidebar.</description>
+    </key>
+
+    <key name="description" type="s">
+      <default>''</default>
+      <summary>Workspace description</summary>
+      <description>Optional second line shown under the name in the sidebar.</description>
+    </key>
+
+    <key name="cwd" type="s">
+      <default>''</default>
+      <summary>Working directory</summary>
+      <description>
+        Directory new tabs in this workspace start in. Empty means the home
+        directory.
+      </description>
+    </key>
+
+    <key name="colour" type="s">
+      <default>'blue'</default>
+      <summary>Accent colour name</summary>
+      <description>
+        Marks the workspace in the sidebar and its tabs. One of the accent names
+        the application knows; anything else is shown without a colour.
+      </description>
+    </key>
+
+  </schema>
+</schemalist>

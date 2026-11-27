@@ -1,12 +1,12 @@
 //! `TkTerminal` — a `VteTerminal` subclass carrying Terminalko's defaults.
 //!
-//! M0 spawns the shell here, in the GUI process. From M3 the session agent owns
-//! the PTY and this widget attaches to a foreign fd instead; the settings
-//! handling below is unaffected by that change.
+//! The shell is spawned here, by VTE, in the GUI process: a tab lives and dies
+//! with its terminal, so nothing else needs to own the pty. [`shell_environment`]
+//! decides what the shell inherits.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
-use std::os::fd::OwnedFd;
+use std::ffi::OsString;
 
 use adw::prelude::*;
 use gtk::subclass::prelude::ObjectSubclassIsExt;
@@ -16,7 +16,7 @@ use vte4::prelude::*;
 
 use crate::matcher::{self, MatchKind};
 use crate::palette;
-use terminalko_agent::shell_quote;
+use crate::shell_quote;
 
 /// Characters treated as part of a word when double-clicking, so that paths,
 /// URLs and flags select in one go.
@@ -38,10 +38,6 @@ mod imp {
     #[derive(Debug, Default)]
     pub struct TkTerminal {
         pub settings: Settings,
-        /// Font and palette for this session alone, when it has its own.
-        pub font_override: RefCell<Option<String>>,
-        pub palette_override: RefCell<Option<String>>,
-        pub scrollback_override: Cell<Option<i64>>,
         /// Which kind of link each VTE match tag corresponds to.
         pub match_kinds: RefCell<HashMap<i32, MatchKind>>,
         /// Built on first use, then reused with a fresh model each time.
@@ -140,40 +136,14 @@ impl TkTerminal {
         );
     }
 
-    /// Sets the session's own font and palette, either of which may be absent,
-    /// in which case the application preference applies.
-    pub fn set_overrides(
-        &self,
-        font: Option<&str>,
-        palette: Option<&str>,
-        scrollback: Option<i64>,
-    ) {
-        let imp = self.imp();
-        *imp.font_override.borrow_mut() = font.map(ToOwned::to_owned);
-        *imp.palette_override.borrow_mut() = palette.map(ToOwned::to_owned);
-        imp.scrollback_override.set(scrollback);
-        self.apply_settings();
-    }
-
     fn apply_settings(&self) {
         let settings = self.settings();
 
-        let chosen_font = self
-            .imp()
-            .font_override
-            .borrow()
-            .clone()
-            .unwrap_or_else(|| settings.font());
-        let font = gtk::pango::FontDescription::from_string(&chosen_font);
+        let font = gtk::pango::FontDescription::from_string(&settings.font());
         self.set_font_desc(Some(&font));
         self.set_font_scale(settings.font_scale());
 
-        let scrollback = self
-            .imp()
-            .scrollback_override
-            .get()
-            .unwrap_or_else(|| settings.scrollback_lines());
-        self.set_scrollback_lines(scrollback as _);
+        self.set_scrollback_lines(settings.scrollback_lines() as _);
         self.set_audible_bell(settings.audible_bell());
 
         self.set_cursor_shape(match settings.cursor_shape() {
@@ -200,14 +170,7 @@ impl TkTerminal {
             Theme::Night => true,
         };
 
-        let chosen_palette = self
-            .imp()
-            .palette_override
-            .borrow()
-            .clone()
-            .unwrap_or_else(|| settings.palette());
-
-        let scheme = palette::by_id(&chosen_palette).scheme(dark).resolve();
+        let scheme = palette::by_id(&settings.palette()).scheme(dark).resolve();
         let colours: Vec<&gtk::gdk::RGBA> = scheme.colours.iter().collect();
 
         self.set_colors(Some(&scheme.foreground), Some(&scheme.background), &colours);
@@ -399,36 +362,41 @@ impl TkTerminal {
         menu
     }
 
-    /// Takes over a pty the agent owns.
+    /// Starts the user's shell in `cwd`, with the environment from
+    /// [`shell_environment`].
     ///
-    /// The replay is fed **before** the descriptor is installed: buffered
-    /// history must land ahead of live output, and bytes the child wrote that
-    /// the agent had not read are still in the kernel's buffer, so they arrive
-    /// after it. A marker is drawn between the two so a gap is visible rather
-    /// than mysterious.
-    ///
-    /// # Errors
-    ///
-    /// If VTE refuses the descriptor.
-    pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
-        if !replay.is_empty() {
-            self.feed(replay);
-            self.feed(reattach_marker(replay.len()).as_bytes());
-        }
+    /// `NO_PARENT_ENVV` is what makes the scrubbing stick: without it VTE merges
+    /// the given environment into its own, so a variable removed from the list
+    /// would come straight back. `on_spawned` gets the child's pid, or the reason
+    /// the shell did not start.
+    pub fn spawn_shell(
+        &self,
+        cwd: &str,
+        on_spawned: impl FnOnce(Result<glib::Pid, glib::Error>) + 'static,
+    ) {
+        let shell = std::env::var("SHELL")
+            .ok()
+            .filter(|shell| !shell.is_empty())
+            .unwrap_or_else(|| FALLBACK_SHELL.to_owned());
+        let environment = shell_environment(glib::environ());
+        let environment: Vec<&str> = environment.iter().map(String::as_str).collect();
 
-        let pty = vte4::Pty::foreign_sync(descriptor, None::<&gio::Cancellable>)?;
-        self.set_pty(Some(&pty));
+        // The flag is a bit VTE defines beyond the ones GLib names, which is why
+        // `SpawnFlags` has no constant for it.
+        let flags = glib::SpawnFlags::from_bits_retain(vte4::ffi::VTE_SPAWN_NO_PARENT_ENVV as u32);
 
-        Ok(())
+        self.spawn_async(
+            vte4::PtyFlags::DEFAULT,
+            Some(cwd),
+            &[shell.as_str()],
+            &environment,
+            flags,
+            || {},
+            -1,
+            None::<&gio::Cancellable>,
+            on_spawned,
+        );
     }
-
-    // There is deliberately no way to clear the pty here.
-    //
-    // `vte_terminal_set_pty(terminal, NULL)` segfaults on VTE 0.84.1 — even for
-    // a plain owned pty with no child, as `examples/pty_detach.rs` shows.
-    // Nothing needs it: a page that closes destroys its terminal, which releases
-    // the descriptor, and a page that stays keeps the spent pty until a new one
-    // replaces it. Replacing is safe; clearing is not.
 
     /// Writes a line of Terminalko's own text into the terminal, for the cases
     /// where the user is looking here and nowhere else.
@@ -457,7 +425,7 @@ impl TkTerminal {
         self.search_find_previous();
     }
 
-    /// Types text into the session, as if the user had entered it.
+    /// Types text into the terminal, as if the user had entered it.
     pub fn insert_text(&self, text: &str) {
         self.feed_child(text.as_bytes());
     }
@@ -500,7 +468,8 @@ impl TkTerminal {
                 return false;
             }
 
-            self.insert_text(&shell_quote::quote_all(paths.iter().map(String::as_str)));
+            let quoted: Vec<String> = paths.iter().map(|path| shell_quote::quote(path)).collect();
+            self.insert_text(&quoted.join(" "));
             return true;
         }
 
@@ -521,9 +490,8 @@ impl TkTerminal {
         false
     }
 
-    /// Steps up the zoom ladder. Font scale is a global preference for now, so
-    /// this zooms every terminal; per-session overrides arrive with the session
-    /// model.
+    /// Steps up the zoom ladder. Font scale is a global preference, so this zooms
+    /// every terminal.
     pub fn zoom_in(&self) {
         if let Some(next) = step_above(self.settings().font_scale()) {
             self.settings().set_font_scale(next);
@@ -541,15 +509,40 @@ impl TkTerminal {
     }
 }
 
-/// Dim rule shown after replayed history, so the boundary is honest about what
-/// was and was not kept.
-fn reattach_marker(bytes: usize) -> String {
-    let kib = bytes / 1024;
-    if kib == 0 {
-        format!("\r\n\x1b[2m── reattached · {bytes} bytes replayed ──\x1b[0m\r\n")
-    } else {
-        format!("\r\n\x1b[2m── reattached · {kib} KiB replayed ──\x1b[0m\r\n")
-    }
+/// Shell used when `$SHELL` is unset or empty.
+const FALLBACK_SHELL: &str = "/bin/sh";
+
+/// Variables Terminalko sets itself, replacing whatever it was started with.
+const TERMINAL_VARIABLES: [&str; 4] = ["TERM", "COLORTERM", "TERM_PROGRAM", "TERM_PROGRAM_VERSION"];
+
+/// The environment a new shell gets: ours, minus what only matters to
+/// Terminalko, plus what identifies the terminal.
+///
+/// A debug build points `GSETTINGS_SCHEMA_DIR` at its own schemas, and a shell
+/// that inherited that would make every GSettings program it launched read them
+/// instead of the installed ones. `TK_*` is reserved for the same kind of
+/// development switch. Entries that are not valid UTF-8 are dropped, because
+/// VTE's binding takes strings.
+fn shell_environment(base: Vec<OsString>) -> Vec<String> {
+    let mut environment: Vec<String> = base
+        .into_iter()
+        .filter_map(|entry| entry.into_string().ok())
+        .filter(|entry| {
+            let name = entry.split('=').next().unwrap_or_default();
+            !(name == "GSETTINGS_SCHEMA_DIR"
+                || name == "GSETTINGS_BACKEND"
+                || name.starts_with("TK_")
+                || TERMINAL_VARIABLES.contains(&name))
+        })
+        .collect();
+
+    environment.extend([
+        "TERM=xterm-256color".to_owned(),
+        "COLORTERM=truecolor".to_owned(),
+        "TERM_PROGRAM=terminalko".to_owned(),
+        format!("TERM_PROGRAM_VERSION={}", env!("CARGO_PKG_VERSION")),
+    ]);
+    environment
 }
 
 /// Next zoom level above `current`, if there is one.
@@ -572,6 +565,55 @@ fn step_below(current: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn environment(entries: &[&str]) -> Vec<String> {
+        shell_environment(entries.iter().map(OsString::from).collect())
+    }
+
+    #[test]
+    fn development_variables_do_not_reach_the_shell() {
+        let result = environment(&[
+            "HOME=/home/dusan",
+            "GSETTINGS_SCHEMA_DIR=/build/schemas",
+            "GSETTINGS_BACKEND=memory",
+            "TK_APP_ID=x",
+            "TKX=kept",
+        ]);
+
+        assert!(result.contains(&"HOME=/home/dusan".to_owned()));
+        assert!(result.contains(&"TKX=kept".to_owned()), "only TK_ is ours");
+        assert!(
+            !result
+                .iter()
+                .any(|entry| entry.starts_with("GSETTINGS_") || entry.starts_with("TK_"))
+        );
+    }
+
+    #[test]
+    fn the_terminal_identifies_itself_exactly_once() {
+        let result = environment(&["TERM=dumb", "COLORTERM=no", "TERM_PROGRAM=other", "A=b"]);
+
+        for name in TERMINAL_VARIABLES {
+            let prefix = format!("{name}=");
+            let count = result
+                .iter()
+                .filter(|entry| entry.starts_with(&prefix))
+                .count();
+            assert_eq!(count, 1, "{name} should be set once");
+        }
+        assert!(result.contains(&"TERM=xterm-256color".to_owned()));
+        assert!(result.contains(&"COLORTERM=truecolor".to_owned()));
+        assert!(result.contains(&"TERM_PROGRAM=terminalko".to_owned()));
+        assert!(result.contains(&format!(
+            "TERM_PROGRAM_VERSION={}",
+            env!("CARGO_PKG_VERSION")
+        )));
+    }
+
+    #[test]
+    fn a_value_containing_equals_signs_survives() {
+        assert!(environment(&["LESS=-R=x"]).contains(&"LESS=-R=x".to_owned()));
+    }
 
     #[test]
     fn zooming_in_takes_one_step() {

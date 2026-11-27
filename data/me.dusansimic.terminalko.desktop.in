@@ -1,12 +1,12 @@
 [Desktop Entry]
 Name=Terminalko
 GenericName=Terminal
-Comment=Work in terminal sessions you can organise
+Comment=A terminal organised around workspaces
 Exec=terminalko
 Icon=@APP_ID@
 Terminal=false
 Type=Application
 Categories=GNOME;GTK;System;TerminalEmulator;
-Keywords=shell;prompt;command;commandline;cmd;session;tab;
+Keywords=shell;prompt;command;commandline;cmd;workspace;tab;
 StartupNotify=true
 X-GNOME-UsesNotifications=true

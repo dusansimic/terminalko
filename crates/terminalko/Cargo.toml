@@ -1,19 +1,18 @@
 [package]
 name = "terminalko"
-description = "A terminal emulator organised around sessions"
+description = "A terminal emulator organised around workspaces"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
+repository.workspace = true
 
 [dependencies]
-terminalko-agent = { path = "../terminalko-agent" }
 terminalko-config = { path = "../terminalko-config" }
-terminalko-proto = { path = "../terminalko-proto" }
 # v4_22 matches the GTK in Fedora 44; vte4 also needs >= v4_10 for gtk::Accessible
 gtk = { package = "gtk4", version = "0.11", features = ["v4_22"] }
 adw = { package = "libadwaita", version = "0.9", features = ["v1_9"] }
 vte4 = { version = "0.10", features = ["v0_84"] }
-# Only for getpid, when telling the agent who is connecting.
-rustix = { version = "1.1", features = ["process"] }
+# tcgetpgrp, to tell whether a tab is running more than its shell.
+rustix = { version = "1.1", features = ["termios", "process"] }

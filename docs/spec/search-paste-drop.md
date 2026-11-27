@@ -5,7 +5,8 @@
 `Ctrl+Shift+F` reveals the search bar and focuses it. Typing searches as you
 go; `Enter` or `Ctrl+Shift+G` goes to the next match, `Ctrl+Shift+H` to the
 previous one. `Escape` closes the bar, clears the search and returns focus to
-the terminal. Search wraps around the buffer.
+the terminal. Search wraps around the buffer. It belongs to the tab: each tab
+searches its own output, and the bar follows the tab you are looking at.
 
 Search terms are **literal**: they are escaped before compiling, so searching
 for `a.b` or `$PATH` finds that text instead of quietly behaving as a regular
