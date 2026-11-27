@@ -1,0 +1,83 @@
+using Gtk 4.0;
+using Adw 1;
+
+template $TkWorkspaceDialog: Adw.Dialog {
+  content-width: 440;
+  default-widget: save_button;
+  focus-widget: name_row;
+
+  child: Adw.ToolbarView {
+    [top]
+    Adw.HeaderBar {
+      show-start-title-buttons: false;
+      show-end-title-buttons: false;
+
+      [start]
+      Button cancel_button {
+        label: _("_Cancel");
+        use-underline: true;
+      }
+
+      [end]
+      Button save_button {
+        use-underline: true;
+
+        styles [
+          "suggested-action",
+        ]
+      }
+    }
+
+    content: ScrolledWindow {
+      hscrollbar-policy: never;
+      propagate-natural-height: true;
+
+      child: Box {
+        orientation: vertical;
+        spacing: 24;
+        margin-top: 12;
+        margin-bottom: 24;
+        margin-start: 12;
+        margin-end: 12;
+
+        Adw.PreferencesGroup {
+          description: _("An empty directory opens new tabs in your home folder.");
+
+          Adw.EntryRow name_row {
+            title: _("Name");
+            activates-default: true;
+          }
+
+          Adw.EntryRow description_row {
+            title: _("Description");
+          }
+
+          Adw.EntryRow cwd_row {
+            title: _("Directory");
+
+            [suffix]
+            Button browse_button {
+              icon-name: "folder-open-symbolic";
+              tooltip-text: _("Choose a Directory");
+              valign: center;
+
+              styles [
+                "flat",
+              ]
+            }
+          }
+        }
+
+        Adw.PreferencesGroup {
+          title: _("Colour");
+          Box colour_box {
+            spacing: 8;
+            halign: center;
+            margin-top: 6;
+            margin-bottom: 6;
+          }
+        }
+      };
+    };
+  };
+}

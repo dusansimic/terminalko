@@ -1,6 +1,6 @@
 project(
   'terminalko',
-  version: '0.1.0',
+  version: '0.2.0',
   meson_version: '>= 1.5.0',
   license: 'BSD-2-Clause',
   license_files: ['LICENSE'],
@@ -38,9 +38,8 @@ cargo_env.set('TK_APP_ID', app_id)
 cargo_env.set('TK_VERSION', meson.project_version())
 cargo_env.set('TK_PKGDATADIR', pkgdatadir)
 
-# The window, the session agent it starts, and the command line. They are
-# installed side by side because the window looks for the agent next to itself.
-binaries = ['terminalko', 'terminalko-agent', 'terminalkoctl']
+# One binary: the window. Terminals live and die with it.
+binaries = ['terminalko']
 
 cargo_build_target = custom_target(
   'cargo-build',

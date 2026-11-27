@@ -3,7 +3,8 @@
   <gresource prefix="/me/dusansimic/terminalko">
     <file compressed="true">page.ui</file>
     <file compressed="true">preferences.ui</file>
-    <file compressed="true">session_editor.ui</file>
     <file compressed="true">window.ui</file>
+    <file compressed="true">workspace_dialog.ui</file>
+    <file compressed="true">workspace_row.ui</file>
   </gresource>
 </gresources>

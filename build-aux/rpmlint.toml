@@ -7,8 +7,8 @@
 [Filters]
 # The project is written in British English, deliberately and throughout.
 "spelling-error.*(organised|colour|colours|behaviour|recognise|recognises)" = true
-# Names of the container runtimes a session can use.
-"spelling-error.*(podman|distrobox|toolbox|libadwaita|gschema|dconf|pty)" = true
+# Names of the libraries and file formats the package text mentions.
+"spelling-error.*(libadwaita|gschema|dconf|pty)" = true
 # Group: has been meaningless in Fedora for years. Packager: set by the build
 # system, not by the spec. Signature: added when the package is signed, which is
 # a step after the build.

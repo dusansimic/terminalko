@@ -41,14 +41,13 @@ endif
 # The schema IDs do not vary with the profile: a development build shares
 # preferences with the installed application on purpose.
 #
-# All three matter. The folder and session schemas are relocatable, instantiated
-# per UUID, and GLib treats a missing schema as fatal — an installed build without
-# them aborts as soon as it touches a session.
+# Both matter. The workspace schema is relocatable, instantiated per UUID, and
+# GLib treats a missing schema as fatal — an installed build without it aborts
+# as soon as it touches a workspace.
 install_data(
   [
     'me.dusansimic.terminalko.gschema.xml',
-    'me.dusansimic.terminalko.folder.gschema.xml',
-    'me.dusansimic.terminalko.session.gschema.xml',
+    'me.dusansimic.terminalko.workspace.gschema.xml',
   ],
   install_dir: datadir / 'glib-2.0' / 'schemas',
 )
@@ -65,14 +64,12 @@ install_data(
   rename: app_id + '-symbolic.svg',
 )
 
-# The names are not profile dependent: a development build is run from the
-# checkout, and the pages describe the commands rather than the build.
-foreach page : ['terminalko.1', 'terminalko-agent.1', 'terminalkoctl.1']
-  configure_file(
-    input: 'man' / page,
-    output: page,
-    configuration: conf,
-    install: true,
-    install_dir: get_option('mandir') / 'man1',
-  )
-endforeach
+# The name is not profile dependent: a development build is run from the
+# checkout, and the page describes the command rather than the build.
+configure_file(
+  input: 'man/terminalko.1',
+  output: 'terminalko.1',
+  configuration: conf,
+  install: true,
+  install_dir: get_option('mandir') / 'man1',
+)

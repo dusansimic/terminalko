@@ -15,9 +15,9 @@
 # meson in %%build and is deliberately not done here.
 
 Name:           terminalko
-Version:        0.1.0
-Release:        2%{?dist}
-Summary:        A terminal emulator organised around sessions
+Version:        0.2.0
+Release:        1%{?dist}
+Summary:        A terminal emulator organised around workspaces
 
 License:        BSD-2-Clause
 URL:            https://github.com/dusansimic/terminalko
@@ -46,16 +46,12 @@ Requires:       hicolor-icon-theme
 # the binaries themselves, so they are deliberately not listed here.
 
 %description
-Terminalko is a terminal emulator built around sessions rather than
-tabs. Sessions live in a vertical sidebar, can be grouped into folders,
-carry a colour of their own, and can be configured once and started
-automatically.
-
-A session marked persistent keeps running when its window closes,
-because a separate agent owns the pseudo-terminal: reopening Terminalko
-reattaches to the work already in progress. A session can be local, over
-ssh, inside a container (podman, docker, toolbox or distrobox) or
-privileged.
+Terminalko is a terminal emulator organised around workspaces. A
+workspace is a named, coloured working directory; its terminals open as
+tabs inside it, and the sidebar switches between workspaces the way
+tabs switch between terminals. Each workspace's tab overview shows its
+terminals at a glance, and every new terminal starts in the workspace's
+directory.
 
 %prep
 %autosetup -a 1
@@ -83,8 +79,7 @@ export TK_OFFLINE=1
 %meson_install
 
 %check
-# Runs the data suite (desktop entry, metainfo) and the workspace's own tests,
-# which drive the real agent binary over its socket.
+# Runs the data suite (desktop entry, metainfo) and the workspace's own tests.
 export TK_OFFLINE=1
 %meson_test
 
@@ -92,20 +87,21 @@ export TK_OFFLINE=1
 %license LICENSE
 %doc README.md NOTICE
 %{_bindir}/terminalko
-%{_bindir}/terminalko-agent
-%{_bindir}/terminalkoctl
 %{_mandir}/man1/terminalko.1*
-%{_mandir}/man1/terminalko-agent.1*
-%{_mandir}/man1/terminalkoctl.1*
 %{_datadir}/applications/me.dusansimic.terminalko.desktop
 %{_datadir}/metainfo/me.dusansimic.terminalko.metainfo.xml
 %{_datadir}/glib-2.0/schemas/me.dusansimic.terminalko.gschema.xml
-%{_datadir}/glib-2.0/schemas/me.dusansimic.terminalko.folder.gschema.xml
-%{_datadir}/glib-2.0/schemas/me.dusansimic.terminalko.session.gschema.xml
+%{_datadir}/glib-2.0/schemas/me.dusansimic.terminalko.workspace.gschema.xml
 %{_datadir}/icons/hicolor/scalable/apps/me.dusansimic.terminalko.svg
 %{_datadir}/icons/hicolor/symbolic/apps/me.dusansimic.terminalko-symbolic.svg
 
 %changelog
+* Fri Nov 27 2026 Dušan Simić <dusan.simic1810@gmail.com> - 0.2.0-1
+- Organise around persisted workspaces with runtime-only local tabs
+- Remove sessions, folders, the session agent and terminalkoctl; ship one
+  binary and two schemas
+- Breaking: saved sessions and folders are not migrated
+
 * Thu Aug 20 2026 Dušan Simić <dusan.simic1810@gmail.com> - 0.1.0-2
 - Build offline from a vendored crate tarball
 - Run the workspace tests in %%check

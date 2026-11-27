@@ -1,13 +1,12 @@
-//! Session accent colours.
+//! Workspace accent colours.
 //!
-//! Accents are stored as names, never as hex, so that a session keeps its
+//! Accents are stored as names, never as hex, so that a workspace keeps its
 //! identity across light and dark themes while the colour that is actually
 //! drawn can differ. The CSS is generated once per theme change; see
-//! `docs/spec/session-sidebar.md`.
+//! `docs/spec/workspaces.md`.
 
 use std::cell::RefCell;
 
-use adw::prelude::*;
 use gtk::gdk;
 
 /// One named accent with its light and dark renderings.
@@ -33,9 +32,9 @@ impl Accent {
     }
 }
 
-/// Every accent a session may use, in picker order.
+/// Every accent a workspace may use, in picker order.
 ///
-/// The names are what GSettings stores, so renaming one orphans every session
+/// The names are what GSettings stores, so renaming one orphans every workspace
 /// already using it. Only the hex may change.
 ///
 /// Values are GNOME HIG palette steps: step 2 at night, step 4 or 5 by day.
@@ -123,16 +122,38 @@ pub fn css_class(name: Option<&str>) -> Option<String> {
 #[must_use]
 pub fn stylesheet(dark: bool) -> String {
     let mut css = String::from(
-        "\
-.tk-state-dot {
-  min-width: 10px;
-  min-height: 10px;
-  border-radius: 9999px;
-  background: alpha(currentColor, 0.25);
+        "
+/* A workspace without a known accent still gets a faint stripe. */
+.tk-workspace-stripe {
+  min-width: 4px;
+  background: alpha(currentColor, .25);
 }
 
-.tk-state-dot.tk-running {
-  background: alpha(currentColor, 0.7);
+row.tk-workspace-row {
+  padding: 0;
+}
+
+.tk-attention-dot {
+  min-width: 8px;
+  min-height: 8px;
+  border-radius: 50%;
+  background: @accent_bg_color;
+}
+
+.tk-empty-description {
+  font-style: italic;
+}
+
+.tk-colour-swatch {
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
+  border-radius: 50%;
+  background-image: none;
+}
+
+.tk-colour-swatch:checked {
+  box-shadow: 0 0 0 2px @window_bg_color, 0 0 0 4px currentColor;
 }
 ",
     );
@@ -142,12 +163,16 @@ pub fn stylesheet(dark: bool) -> String {
         let class = accent.css_class();
         css.push_str(&format!(
             "
-.{class}.tk-state-dot.tk-running {{
+.{class}.tk-page {{
+  border-left: 4px solid {hex};
+}}
+
+.{class}.tk-workspace-stripe {{
   background: {hex};
 }}
 
-.{class}.tk-page {{
-  box-shadow: inset 4px 0 0 {hex};
+.tk-colour-swatch.{class} {{
+  background-color: {hex};
 }}
 "
         ));
@@ -185,48 +210,6 @@ thread_local! {
     static PROVIDER: RefCell<Option<gtk::CssProvider>> = const { RefCell::new(None) };
 }
 
-/// The suffix shown at the end of a sidebar row: a bell when the session rang
-/// while you were elsewhere, and a dot for whether it is running.
-#[must_use]
-pub fn row_suffix(accent: Option<&str>, running: bool, rang: bool) -> gtk::Widget {
-    if !rang {
-        return state_dot(accent, running);
-    }
-
-    let box_ = gtk::Box::builder()
-        .spacing(6)
-        .valign(gtk::Align::Center)
-        .build();
-
-    let bell = gtk::Image::from_icon_name("bell-outline-symbolic");
-    bell.add_css_class("accent");
-    bell.set_tooltip_text(Some("This session rang"));
-    box_.append(&bell);
-    box_.append(&state_dot(accent, running));
-
-    box_.upcast()
-}
-
-/// A small round widget showing whether a session is running, tinted with its
-/// accent.
-#[must_use]
-pub fn state_dot(accent: Option<&str>, running: bool) -> gtk::Widget {
-    let dot = gtk::Box::builder()
-        .valign(gtk::Align::Center)
-        .halign(gtk::Align::Center)
-        .build();
-
-    dot.add_css_class("tk-state-dot");
-    if running {
-        dot.add_css_class("tk-running");
-    }
-    if let Some(class) = css_class(accent) {
-        dot.add_css_class(&class);
-    }
-
-    dot.upcast()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +225,14 @@ mod tests {
         assert!(by_name("chartreuse").is_none());
         assert!(css_class(Some("chartreuse")).is_none());
         assert!(css_class(None).is_none());
+    }
+
+    #[test]
+    fn config_crate_accent_names_match_the_palette() {
+        // The config crate cannot see this table (it has no GTK), yet picks the
+        // next workspace colour from its own copy of the names.
+        let names: Vec<&str> = ACCENTS.iter().map(|accent| accent.name).collect();
+        assert_eq!(terminalko_config::ACCENT_NAMES.to_vec(), names);
     }
 
     #[test]
@@ -269,6 +260,16 @@ mod tests {
                     accent.name
                 );
             }
+        }
+    }
+
+    #[test]
+    fn every_accent_styles_the_stripe_and_the_swatch() {
+        let css = stylesheet(false);
+        for accent in ACCENTS {
+            let class = accent.css_class();
+            assert!(css.contains(&format!(".{class}.tk-workspace-stripe")));
+            assert!(css.contains(&format!(".tk-colour-swatch.{class}")));
         }
     }
 

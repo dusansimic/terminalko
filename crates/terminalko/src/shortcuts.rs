@@ -18,18 +18,26 @@
 /// instead.
 type Shortcut = (&'static str, &'static str);
 
-const SESSIONS: &[Shortcut] = &[
-    ("New session", "<Control><Shift>t"),
-    ("New session with a name", "<Control><Shift><Alt>t"),
-    ("Rename session", "F2"),
-    ("New folder", "<Control><Shift>d"),
-    ("Session settings", "<Control><Shift>comma"),
-    ("Find a session", "<Control><Shift>p"),
-    ("Show all sessions", "<Control><Shift>o"),
-    ("Next session", "<Alt>Down"),
-    ("Previous session", "<Alt>Up"),
-    ("Nth session", "<Control>1...<Control>9"),
-    ("Close session", "<Control><Shift>w"),
+const WORKSPACES: &[Shortcut] = &[
+    ("New workspace", "<Control><Shift>n"),
+    ("Workspace settings", "<Control><Shift>comma"),
+    ("Next workspace", "<Alt>Down"),
+    ("Previous workspace", "<Alt>Up"),
+    ("Nth workspace", "<Control>1...<Control>9"),
+];
+
+/// The last six are libadwaita's own `AdwTabView` shortcuts, which Terminalko
+/// leaves enabled; they are listed so they can be found, not bound here.
+const TABS: &[Shortcut] = &[
+    ("New tab", "<Control><Shift>t"),
+    ("Close tab", "<Control><Shift>w"),
+    ("Show all tabs", "<Control><Shift>o"),
+    ("Cycle through tabs", "<Control>Tab"),
+    ("Next tab", "<Control>Page_Down"),
+    ("Previous tab", "<Control>Page_Up"),
+    ("Move tab right", "<Control><Shift>Page_Down"),
+    ("Move tab left", "<Control><Shift>Page_Up"),
+    ("Nth tab", "<Alt>1...<Alt>9"),
 ];
 
 const TERMINAL: &[Shortcut] = &[
@@ -51,7 +59,6 @@ const VIEW: &[Shortcut] = &[
 
 const APPLICATION: &[Shortcut] = &[
     ("Preferences", "<Control>comma"),
-    ("New window", "<Control><Shift>n"),
     ("Quit", "<Control><Shift>q"),
 ];
 
@@ -61,7 +68,8 @@ pub fn dialog() -> adw::ShortcutsDialog {
     let dialog = adw::ShortcutsDialog::new();
 
     for (title, shortcuts) in [
-        ("Sessions", SESSIONS),
+        ("Workspaces", WORKSPACES),
+        ("Tabs", TABS),
         ("Terminal", TERMINAL),
         ("View", VIEW),
         ("Application", APPLICATION),
@@ -101,7 +109,7 @@ mod tests {
     }
 
     fn all() -> Vec<Shortcut> {
-        [SESSIONS, TERMINAL, VIEW, APPLICATION].concat()
+        [WORKSPACES, TABS, TERMINAL, VIEW, APPLICATION].concat()
     }
 
     #[test]

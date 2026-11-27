@@ -1,33 +1,29 @@
-.TH TERMINALKO 1 "August 2026" "terminalko @VERSION@" "User Commands"
+.TH TERMINALKO 1 "November 2026" "terminalko @VERSION@" "User Commands"
 .SH NAME
-terminalko \- a terminal emulator organised around sessions
+terminalko \- a terminal emulator organised around workspaces
 .SH SYNOPSIS
 .B terminalko
 .SH DESCRIPTION
 .B Terminalko
-is a terminal emulator built around sessions rather than tabs. Sessions live in a
-vertical sidebar, can be grouped into folders, carry a colour of their own, and
-can be configured once and started automatically.
+is a terminal emulator organised around workspaces. A workspace has a name, a
+description, a default directory and a colour, and is listed in a vertical
+sidebar with a stripe in its colour. Each workspace owns its own tabs, which are
+plain local shells started in the workspace's directory.
 .PP
-A session marked persistent keeps running when its window closes: the
-pseudo\-terminal is owned by
-.BR terminalko-agent (1),
-which the window starts on demand, so reopening Terminalko reattaches to the work
-already in progress and replays the output produced in between. A session can be
-local, over ssh, inside a container (podman, docker, toolbox or distrobox) or
-privileged (sudo, run0 or pkexec).
+Workspaces are remembered; tabs are not. Right\-clicking a workspace opens a menu
+to create a tab, change its settings, move it up or down, or remove it. The
+button at the top left creates a workspace, and its arrow offers a new tab.
 .PP
-Sessions are created, renamed and deleted in the window, which is the only writer
-of the configuration.
-.BR terminalkoctl (1)
-starts, stops and signals them from a shell.
+A tab that rings the bell while you are looking elsewhere is marked, and so is
+its workspace. Closing a tab or the window while something other than a shell
+prompt is running asks first.
 .SH KEYS
 .TP
 .B Ctrl+Shift+C , Ctrl+Shift+V , Ctrl+Shift+A
 Copy, paste, select all.
 .TP
 .B Ctrl+Shift+F
-Find in the session's output;
+Find in the tab's output;
 .B Ctrl+Shift+G
 and
 .B Ctrl+Shift+H
@@ -36,58 +32,57 @@ step through the matches.
 .B Ctrl+plus , Ctrl+minus , Ctrl+0
 Zoom in, out, reset.
 .TP
-.B Ctrl+Shift+T , Ctrl+Shift+D
-New session, new folder.
+.B Ctrl+Shift+N
+New workspace.
 .TP
-.B Ctrl+Shift+Alt+T
-New session, asking for its name first.
+.B Ctrl+Shift+T , Ctrl+Shift+W
+New tab, close tab.
 .TP
-.B Ctrl+Shift+N , Ctrl+Shift+W
-New window, close window.
+.B Ctrl+Shift+O
+Show all tabs.
 .TP
-.B Ctrl+Shift+P , Ctrl+Shift+O
-Find a session, show every session.
+.B Ctrl+Tab , Ctrl+Shift+Tab , Ctrl+Page_Up , Ctrl+Page_Down
+Previous and next tab.
+.TP
+.B Alt+1 .. Alt+9
+Jump to a tab by position.
 .TP
 .B Ctrl+1 .. Ctrl+9
-Jump to a session by position;
+Jump to a workspace by position;
 .B Alt+Up
 and
 .B Alt+Down
 step through them.
 .TP
+.B Ctrl+Shift+comma
+Settings of the current workspace.
+.TP
 .B F9 , F11
 Show or hide the sidebar; fullscreen.
 .TP
-.B Ctrl+Shift+comma , Ctrl+comma
-Session settings, application preferences.
+.B Ctrl+comma
+Application preferences.
 .TP
 .B Ctrl+Shift+question
 The keyboard shortcuts window.
+.TP
+.B Ctrl+Shift+Q
+Quit.
+.PP
+Ctrl\-clicking a link opens it.
 .SH ENVIRONMENT
 .TP
-.B TK_RUNTIME_DIR
-Directory holding the agent's socket. Defaults to
-.IR $XDG_RUNTIME_DIR .
-Pointing it elsewhere gives a set of sessions entirely separate from the usual
-ones, which is what the test scripts do.
-.TP
-.B TK_AGENT_PATH
-The agent binary to start. Defaults to
-.B terminalko-agent
-beside this one.
-.TP
 .B SHELL
-The program a local session runs when it has no command of its own.
+The program a tab runs. Defaults to
+.BR /bin/sh .
 .SH FILES
-There is no configuration file. Preferences and the session tree live in
+There is no configuration file. Preferences and the workspaces live in
 GSettings under
 .IR /me/dusansimic/terminalko/ ,
 readable with
 .B dconf dump /me/dusansimic/terminalko/
 and writable only by the window.
 .SH SEE ALSO
-.BR terminalko-agent (1),
-.BR terminalkoctl (1),
 .BR dconf (1)
 .SH AUTHOR
 Dušan Simić

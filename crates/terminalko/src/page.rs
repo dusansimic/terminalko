@@ -1,15 +1,13 @@
-//! One session's page: its terminal and its own search bar.
+//! One tab's page: its terminal and its own search bar.
 //!
-//! Search state belongs to the session rather than the window, so switching
-//! sessions does not disturb what you were looking for.
+//! Search state belongs to the tab rather than the window, so switching tabs
+//! does not disturb what you were looking for.
 
 use std::cell::{Cell, RefCell};
-use std::os::fd::OwnedFd;
 
 use adw::prelude::*;
 use adw::subclass::prelude::*;
 use gtk::glib;
-use terminalko_config::Session;
 use vte4::prelude::*;
 
 use crate::accent;
@@ -31,14 +29,16 @@ mod imp {
         pub search_bar: TemplateChild<gtk::SearchBar>,
         #[template_child]
         pub search_entry: TemplateChild<gtk::SearchEntry>,
-        pub session_id: RefCell<String>,
-        /// Set when the session behind this page exited and the agent said it
-        /// would bring it back, so the page knows to take the new pty when it
-        /// appears.
-        pub awaiting_restart: Cell<bool>,
-        /// Whether this page has ever held a pty. A page that never has is a
-        /// start that failed, not a session to switch to.
-        pub ever_attached: Cell<bool>,
+        pub workspace_id: RefCell<String>,
+        /// Where the shell starts. Already resolved: the window decides what an
+        /// unusable workspace directory falls back to.
+        pub cwd: RefCell<String>,
+        /// The shell's pid once it has started.
+        pub pid: Cell<Option<glib::Pid>>,
+        /// Set when the shell has exited. Its pid may be reused, and the pty it
+        /// leaves behind has no foreground group worth asking about, so
+        /// [`TkPage::is_busy`] must not look.
+        pub exited: Cell<bool>,
         /// CSS class currently applied, so it can be removed when the accent
         /// changes.
         pub accent_class: RefCell<Option<String>>,
@@ -65,8 +65,7 @@ mod imp {
             static SIGNALS: OnceLock<Vec<Signal>> = OnceLock::new();
             SIGNALS.get_or_init(|| {
                 vec![
-                    // The child process ended; the window decides what that
-                    // means for the session.
+                    // The shell ended; the window closes the tab.
                     Signal::builder("exited")
                         .param_types([i32::static_type()])
                         .build(),
@@ -96,16 +95,54 @@ glib::wrapper! {
 
 impl TkPage {
     #[must_use]
-    pub fn new(session: &Session) -> Self {
+    pub fn new(workspace_id: &str, cwd: &str) -> Self {
         let page: Self = glib::Object::new();
-        page.imp().session_id.replace(session.id().to_owned());
+        page.imp().workspace_id.replace(workspace_id.to_owned());
+        page.imp().cwd.replace(cwd.to_owned());
         page.add_css_class("tk-page");
         page
     }
 
     #[must_use]
-    pub fn session_id(&self) -> String {
-        self.imp().session_id.borrow().clone()
+    pub fn workspace_id(&self) -> String {
+        self.imp().workspace_id.borrow().clone()
+    }
+
+    /// Starts the shell. Called once, after the page is in its tab view, so the
+    /// terminal has a size to start with.
+    pub fn spawn(&self) {
+        let cwd = self.imp().cwd.borrow().clone();
+        self.terminal().spawn_shell(
+            &cwd,
+            glib::clone!(
+                #[weak(rename_to = page)]
+                self,
+                move |result| match result {
+                    Ok(pid) => page.imp().pid.set(Some(pid)),
+                    Err(error) => page.show_notice(&format!("Could not start a shell: {error}")),
+                }
+            ),
+        );
+    }
+
+    /// Whether something other than the shell is running in the foreground.
+    ///
+    /// At its prompt the shell owns the pty's foreground process group; `vim` or
+    /// `cargo build` take it over, so a different group means closing would kill
+    /// work. Anything unknown (no pty yet, shell gone) counts as not busy, since
+    /// asking about nothing helps nobody.
+    #[must_use]
+    pub fn is_busy(&self) -> bool {
+        let imp = self.imp();
+        if imp.exited.get() {
+            return false;
+        }
+        let (Some(pty), Some(pid)) = (self.terminal().pty(), imp.pid.get()) else {
+            return false;
+        };
+
+        rustix::termios::tcgetpgrp(pty.fd())
+            .is_ok_and(|group| group.as_raw_nonzero().get() != pid.0)
     }
 
     #[must_use]
@@ -144,60 +181,9 @@ impl TkPage {
             .filter(|title| !title.is_empty())
     }
 
-    /// Takes over the pty the agent has handed us.
-    ///
-    /// # Errors
-    ///
-    /// If VTE refuses the descriptor.
-    pub fn attach_pty(&self, descriptor: OwnedFd, replay: &[u8]) -> Result<(), glib::Error> {
-        self.imp().awaiting_restart.set(false);
-        self.imp().ever_attached.set(true);
-        self.terminal().attach_pty(descriptor, replay)
-    }
-
-    /// Whether the page has held a pty at any point.
-    ///
-    /// False means the session never started: the terminal is empty apart from
-    /// whatever went wrong, and selecting the session again should try again
-    /// rather than bring this page back as it is.
-    #[must_use]
-    pub fn has_attached(&self) -> bool {
-        self.imp().ever_attached.get()
-    }
-
-    /// Notes that the session is being restarted, so the page should take the new
-    /// pty rather than sit there showing a dead one.
-    pub fn expect_restart(&self) {
-        self.imp().awaiting_restart.set(true);
-    }
-
-    #[must_use]
-    pub fn is_awaiting_restart(&self) -> bool {
-        self.imp().awaiting_restart.get()
-    }
-
-    /// Terminal size to ask the agent for, falling back to a sane default before
-    /// the widget has been laid out.
-    #[must_use]
-    pub fn terminal_size(&self) -> (u16, u16) {
-        let terminal = self.terminal();
-        let columns = u16::try_from(terminal.column_count()).unwrap_or(80).max(20);
-        let rows = u16::try_from(terminal.row_count()).unwrap_or(24).max(5);
-        (columns, rows)
-    }
-
     /// Shows one of Terminalko's own messages inside the terminal.
     pub fn show_notice(&self, text: &str) {
         self.terminal().show_notice(text);
-    }
-
-    /// Applies the session's own font and palette, if it has them.
-    pub fn apply_session_appearance(&self, session: &Session) {
-        self.terminal().set_overrides(
-            session.font_override().as_deref(),
-            session.palette_override().as_deref(),
-            session.scrollback_override(),
-        );
     }
 
     /// Applies a named accent, replacing any previous one.
@@ -314,7 +300,10 @@ impl TkPage {
         terminal.connect_child_exited(glib::clone!(
             #[weak(rename_to = page)]
             self,
-            move |_, status| page.emit_by_name::<()>("exited", &[&status])
+            move |_, status| {
+                page.imp().exited.set(true);
+                page.emit_by_name::<()>("exited", &[&status]);
+            }
         ));
     }
 }

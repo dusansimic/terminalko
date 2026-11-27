@@ -110,8 +110,8 @@ template $TkPreferences: Adw.PreferencesDialog {
       }
 
       Adw.SwitchRow visual_bell_row {
-        title: _("Mark The Session");
-        subtitle: _("Draw attention to a session that rang while you were elsewhere");
+        title: _("Mark The Tab");
+        subtitle: _("Mark the tab and its workspace");
       }
     }
 
@@ -121,38 +121,6 @@ template $TkPreferences: Adw.PreferencesDialog {
       Adw.SwitchRow paste_guard_row {
         title: _("Confirm Risky Pastes");
         subtitle: _("Ask before pasting more than one line");
-      }
-    }
-
-    Adw.PreferencesGroup {
-      title: _("Session Agent");
-      description: _("Sessions keep running in the agent when their window closes. Logging out stops the agent and everything in it.");
-
-      Adw.SpinRow idle_timeout_row {
-        title: _("Stop After");
-        subtitle: _("Minutes with no windows and no sessions");
-
-        adjustment: Adjustment {
-          lower: 1;
-          upper: 1440;
-          step-increment: 1;
-        };
-      }
-
-      Adw.ActionRow linger_row {
-        title: _("Surviving Logout");
-        subtitle: _("The agent runs inside your login session. Lingering keeps a user\'s services alive after logout, which is a system change, so run loginctl enable-linger yourself.");
-
-        [suffix]
-        Button linger_copy_button {
-          valign: center;
-          icon-name: "edit-copy-symbolic";
-          tooltip-text: _("Copy loginctl enable-linger");
-
-          styles [
-            "flat",
-          ]
-        }
       }
     }
   }

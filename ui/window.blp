@@ -9,17 +9,22 @@ template $TkWindow: Adw.ApplicationWindow {
   content: Adw.ToastOverlay toasts {
     child: Adw.OverlaySplitView split_view {
       sidebar-width-fraction: 0.22;
+      min-sidebar-width: 260;
       max-sidebar-width: 320;
 
       sidebar: Adw.ToolbarView {
         [top]
         Adw.HeaderBar {
-          show-title: false;
+          title-widget: Adw.WindowTitle {
+            title: _("Workspaces");
+          };
 
           [start]
-          MenuButton new_button {
+          Adw.SplitButton new_button {
             icon-name: "list-add-symbolic";
-            tooltip-text: _("New Session or Folder");
+            tooltip-text: _("New Workspace");
+            dropdown-tooltip: _("New…");
+            action-name: "win.workspace-new";
             menu-model: new_menu;
           }
 
@@ -32,28 +37,21 @@ template $TkWindow: Adw.ApplicationWindow {
           }
         }
 
-        [top]
-        SearchBar session_search_bar {
-          show-close-button: true;
+        content: ScrolledWindow {
+          hscrollbar-policy: never;
 
-          child: SearchEntry session_search_entry {
-            placeholder-text: _("Find a session");
-            hexpand: true;
-          };
-        }
+          child: ListBox workspace_list {
+            selection-mode: single;
 
-        content: Adw.Sidebar sidebar {
-          placeholder: Adw.StatusPage {
-            icon-name: "utilities-terminal-symbolic";
-            title: _("No Sessions");
-            description: _("Create a session to get started.");
+            styles [
+              "navigation-sidebar",
+            ]
           };
         };
       };
 
       content: Adw.TabOverview overview {
-        view: tab_view;
-        enable-new-tab: false;
+        enable-new-tab: true;
 
         child: Adw.ToolbarView content_bars {
           [top]
@@ -70,10 +68,9 @@ template $TkWindow: Adw.ApplicationWindow {
             };
 
             [end]
-            Adw.TabButton {
-              view: tab_view;
-              tooltip-text: _("Show All Sessions");
-              action-name: "win.session-overview";
+            Adw.TabButton tab_button {
+              tooltip-text: _("Show All Tabs");
+              action-name: "win.tab-overview";
             }
 
             [end]
@@ -84,7 +81,60 @@ template $TkWindow: Adw.ApplicationWindow {
             }
           }
 
-          content: Adw.TabView tab_view {};
+          [top]
+          Stack tab_bar_stack {
+            // Empty, for a workspace with no tabs and for no workspace at all.
+            StackPage {
+              name: "none";
+
+              child: Box {};
+            }
+          }
+
+          content: Stack workspace_stack {
+            StackPage {
+              name: "empty-workspace";
+
+              child: Adw.StatusPage {
+                icon-name: "utilities-terminal-symbolic";
+                title: _("No Tabs");
+                description: _("Open a tab to start a shell in this workspace.");
+
+                child: Button {
+                  halign: center;
+                  label: _("New Tab");
+                  action-name: "win.workspace-new-tab";
+                  action-target: "''";
+
+                  styles [
+                    "suggested-action",
+                    "pill",
+                  ]
+                };
+              };
+            }
+
+            StackPage {
+              name: "no-workspaces";
+
+              child: Adw.StatusPage {
+                icon-name: "utilities-terminal-symbolic";
+                title: _("No Workspaces");
+                description: _("Create a workspace to get started.");
+
+                child: Button {
+                  halign: center;
+                  label: _("New Workspace");
+                  action-name: "win.workspace-new";
+
+                  styles [
+                    "suggested-action",
+                    "pill",
+                  ]
+                };
+              };
+            }
+          };
         };
       };
     };
@@ -102,13 +152,14 @@ template $TkWindow: Adw.ApplicationWindow {
 menu new_menu {
   section {
     item {
-      label: _("New _Session");
-      action: "win.session-new";
+      label: _("New _Workspace…");
+      action: "win.workspace-new";
     }
 
     item {
-      label: _("New _Folder");
-      action: "win.folder-new";
+      label: _("New _Tab");
+      action: "win.workspace-new-tab";
+      target: "''";
     }
   }
 }
@@ -118,11 +169,6 @@ menu primary_menu {
     item {
       label: _("_Find in Output…");
       action: "win.search";
-    }
-
-    item {
-      label: _("Find a _Session…");
-      action: "win.session-find";
     }
   }
 
@@ -135,11 +181,6 @@ menu primary_menu {
     item {
       label: _("_Keyboard Shortcuts");
       action: "app.shortcuts";
-    }
-
-    item {
-      label: _("_New Window");
-      action: "app.new-window";
     }
 
     item {

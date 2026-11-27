@@ -1,16 +1,18 @@
-//! Terminalko — a terminal emulator organised around sessions.
+//! Terminalko — a terminal emulator organised around workspaces.
 
 mod accent;
 mod application;
-mod editor;
-mod link;
+mod cwd;
 mod matcher;
 mod page;
 mod palette;
 mod preferences;
+mod shell_quote;
 mod shortcuts;
 mod terminal;
 mod window;
+mod workspace_dialog;
+mod workspace_row;
 
 use gtk::prelude::*;
 use gtk::{gio, glib};
