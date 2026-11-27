@@ -327,7 +327,10 @@ fn a_session_reports_what_it_is_running() {
 
     assert_eq!(job.name, "sleep");
     assert!(job.command.contains("987"), "got {:?}", job.command);
-    assert!(!job.is_root);
+    // The session runs as whoever runs the tests, and a packaged build runs
+    // %check in a chroot that may well be root — so this checks the reader
+    // agrees with reality rather than that reality is unprivileged.
+    assert_eq!(job.is_root, rustix::process::geteuid().is_root());
 
     session
         .signal(rustix::process::Signal::TERM)

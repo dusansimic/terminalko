@@ -42,7 +42,7 @@ cargo_env.set('TK_PKGDATADIR', pkgdatadir)
 # installed side by side because the window looks for the agent next to itself.
 binaries = ['terminalko', 'terminalko-agent', 'terminalkoctl']
 
-custom_target(
+cargo_build_target = custom_target(
   'cargo-build',
   output: binaries,
   command: [cargo_build, '@OUTDIR@', profile, binaries],
@@ -55,6 +55,24 @@ custom_target(
 )
 
 subdir('data')
+
+# The data suite validates the desktop entry and the metainfo; this runs the
+# workspace's own tests, so `meson test` — and an rpm's %check with it — covers
+# the code and not only the files beside it. It reuses the profile and the target
+# directory of the build above, so nothing is compiled twice, which is also why
+# it must not run beside another cargo invocation.
+cargo_test = find_program('build-aux/cargo-test.sh')
+
+test(
+  'cargo-test',
+  cargo_test,
+  args: [profile],
+  env: cargo_env,
+  suite: 'rust',
+  timeout: 900,
+  is_parallel: false,
+  depends: cargo_build_target,
+)
 
 gnome.post_install(
   glib_compile_schemas: true,

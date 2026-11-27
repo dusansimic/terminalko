@@ -146,7 +146,11 @@ mod tests {
         assert_eq!(own.pid, std::process::id() as i32);
         assert!(!own.name.is_empty(), "every process has a comm");
         assert!(!own.command.is_empty(), "a test binary has a command line");
-        assert!(!own.is_root, "the tests do not run as root");
+        // Not "the tests are not root": a packaged build runs %check inside a
+        // chroot, and both mock and a plain container may run it as root. What
+        // the reader owes is agreement with the real user, whichever it is.
+        let euid_is_root = rustix::process::geteuid().is_root();
+        assert_eq!(own.is_root, euid_is_root);
         assert_eq!(own.title(), own.name);
     }
 

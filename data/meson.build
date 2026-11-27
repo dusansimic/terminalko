@@ -1,5 +1,6 @@
 conf = configuration_data()
 conf.set('APP_ID', app_id)
+conf.set('VERSION', meson.project_version())
 
 desktop_file = configure_file(
   input: 'me.dusansimic.terminalko.desktop.in',
@@ -63,3 +64,15 @@ install_data(
   install_dir: datadir / 'icons' / 'hicolor' / 'symbolic' / 'apps',
   rename: app_id + '-symbolic.svg',
 )
+
+# The names are not profile dependent: a development build is run from the
+# checkout, and the pages describe the commands rather than the build.
+foreach page : ['terminalko.1', 'terminalko-agent.1', 'terminalkoctl.1']
+  configure_file(
+    input: 'man' / page,
+    output: page,
+    configuration: conf,
+    install: true,
+    install_dir: get_option('mandir') / 'man1',
+  )
+endforeach

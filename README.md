@@ -44,7 +44,9 @@ marked, sessions can carry their own font and palette, closing something still
 running asks first, a session that ends unwatched raises a notification, and
 `Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
 
-An rpm can be built (see below). Remaining work is tracked as issues:
+An rpm builds offline from vendored crates, runs the whole test suite in
+`%check`, and is smoke tested by driving the binaries out of the package itself
+(see below). Remaining work is tracked as issues:
 drag-reorder in the sidebar, export/import of the session tree, i18n, and a
 Flatpak manifest.
 
@@ -130,26 +132,72 @@ meson install -C build
 | `crates/terminalko-proto` | The messages the two speak, and their framing |
 | `crates/terminalko-ctl` | `terminalkoctl`, for looking at and steering sessions |
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
-| `data/` | GSettings schema, desktop entry, AppStream metainfo, icons |
+| `data/` | GSettings schema, desktop entry, AppStream metainfo, icons, man pages |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
-| `build-aux/` | `cargo-build.sh` (meson glue), `ci.sh`, `smoke.sh` |
+| `build-aux/` | meson glue (`cargo-build.sh`, `cargo-test.sh`), `ci.sh`, `smoke.sh` |
+| `build-aux/terminalko.spec` | rpm packaging, with `make-vendor-tarball.sh`, `rpm-smoke.sh`, `rpmlint.toml` |
 
 ## Packaging
 
-An rpm can be built from a distribution tarball:
+An rpm is built from two source tarballs: the project, and the crates it depends
+on. The second one is what makes `%build` offline, so the build is reproducible
+and works in a sandboxed chroot such as koji's or COPR's.
 
 ```sh
+sudo dnf install rpm-build rpmdevtools rpmlint
+
 meson setup build
 meson dist -C build --no-tests          # tarball from git HEAD
 rpmdev-setuptree
 cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/
-rpmbuild -ba build-aux/terminalko.spec
+./build-aux/make-vendor-tarball.sh      # the crates; needs the network
+rpmbuild -ba build-aux/terminalko.spec  # does not
 ```
 
-Note that `meson dist` archives **git HEAD**, so uncommitted changes are not in
-the tarball, and that `%build` runs cargo, which fetches dependencies — fine
-locally, not acceptable in an offline build such as Fedora's koji. The spec says
-what to do about that.
+`meson dist` archives **git HEAD**, so commit first or the tarball packages the
+previous state of the tree. `%check` runs the data validators and the whole
+workspace test suite, so a broken test fails the package.
+
+Then check the package rather than the checkout:
+
+```sh
+./build-aux/rpm-smoke.sh                                    # newest rpm built
+rpmlint --config build-aux/rpmlint.toml build-aux/terminalko.spec \
+    ~/rpmbuild/RPMS/*/terminalko-*.rpm ~/rpmbuild/SRPMS/terminalko-*.rpm
+```
+
+`rpm-smoke.sh` extracts the rpm into a throwaway prefix and drives the binaries
+out of it on a private D-Bus session. It is the only test that can see a
+packaging mistake — a schema missing from `%files`, a desktop entry pointing at
+an icon that is not shipped, the wrong application ID — because `smoke.sh` drives
+`target/debug`, where every file is present whether the package ships it or not.
+Everything filtered in `build-aux/rpmlint.toml` is filtered on purpose, with the
+reason written next to it.
+
+A build in a clean chroot is the remaining check; it is what proves
+`BuildRequires` is complete, and it needs no network:
+
+```sh
+sudo dnf install mock && sudo usermod -aG mock "$USER"      # then log in again
+mock -r fedora-44-x86_64 rebuild ~/rpmbuild/SRPMS/terminalko-*.src.rpm
+```
+
+Releasing bumps the version in the three places that have to agree —
+`meson.build`, `Cargo.toml` and the spec — and `build-aux/version-check.sh`,
+which `ci.sh` runs, fails the build when they disagree:
+
+```sh
+./build-aux/release.sh 0.1.1 --tag
+```
+
+Pushing a `v*` tag runs the packaging job in `.github/workflows/ci.yml`, which
+builds both tarballs, builds the rpm, lints it, smoke tests it under `xvfb`, and
+attaches the results to the run. That job has not run yet: no tag has been
+pushed.
+
+A COPR repository is the intended way to hand the package to anyone else, and
+nothing stands in the way of one — COPR chroots build without network access,
+which is exactly what the vendored tarball is for. It does not exist yet.
 
 A Flatpak manifest does not exist yet: the agent has to reach the host to spawn
 podman, toolbox and ssh, which is a design decision rather than a packaging

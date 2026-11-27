@@ -39,9 +39,11 @@ jobs:
           runuser -u builder -- meson test -C build --print-errorlogs
           meson install -C build
 
-  # Runs for tags only. The steps are the ones used to build the current rpm by
-  # hand, so they are known to work; the workflow itself has not been run on a
-  # runner yet, since this repository has none configured.
+  # Runs for tags only. Every step here has been run by hand on Fedora 44, so the
+  # sequence is known to work; the job itself has not run on a runner yet, since
+  # no tag has been pushed. Two steps are the ones that would notice a bad
+  # package: rpmlint, and the smoke test that drives the binaries out of the rpm
+  # it just built.
   package:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
@@ -55,27 +57,43 @@ jobs:
             gtk4-devel libadwaita-devel vte291-gtk4-devel glib2-devel \
             blueprint-compiler meson ninja-build gcc \
             desktop-file-utils libappstream-glib \
-            rpm-build rpmdevtools git util-linux
+            rpm-build rpmdevtools rpmlint git util-linux \
+            xorg-x11-server-Xvfb cpio
 
       - uses: actions/checkout@v4
 
-      # The spec's %check runs the tests, which assert they do not run as root,
-      # so build as an unprivileged user.
+      # The package is built the way a packager would build it, as an
+      # unprivileged user, so ~ below is /home/builder.
       - name: Create build user
         run: |
           useradd -m builder
           chown -R builder: "$GITHUB_WORKSPACE"
 
-      - name: Build the distribution tarball
+      - name: Build the source tarballs
         run: |
           runuser -u builder -- meson setup build
           runuser -u builder -- meson dist -C build --no-tests
-
-      - name: Build the rpm
-        run: |
           runuser -u builder -- rpmdev-setuptree
           runuser -u builder -- sh -c 'cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/'
-          runuser -u builder -- rpmbuild -ba build-aux/terminalko.spec
+          # The crates, so %build needs no network. cargo vendor does, hence the
+          # order: it runs here and not inside rpmbuild.
+          runuser -u builder -- ./build-aux/make-vendor-tarball.sh
+
+      - name: Build the rpm
+        run: runuser -u builder -- rpmbuild -ba build-aux/terminalko.spec
+
+      - name: Lint the package
+        run: |
+          runuser -u builder -- sh -c 'rpmlint --config build-aux/rpmlint.toml \
+            build-aux/terminalko.spec \
+            ~/rpmbuild/RPMS/*/terminalko-*.rpm \
+            ~/rpmbuild/SRPMS/terminalko-*.rpm'
+
+      # Drives the binaries out of the built rpm, which is the only thing that
+      # catches a file missing from %files or a wrong application ID. Needs a
+      # display, so it runs headless here.
+      - name: Smoke test the package
+        run: runuser -u builder -- xvfb-run -a ./build-aux/rpm-smoke.sh
 
       - uses: actions/upload-artifact@v4
         with:

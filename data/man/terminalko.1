@@ -1,0 +1,93 @@
+.TH TERMINALKO 1 "August 2026" "terminalko @VERSION@" "User Commands"
+.SH NAME
+terminalko \- a terminal emulator organised around sessions
+.SH SYNOPSIS
+.B terminalko
+.SH DESCRIPTION
+.B Terminalko
+is a terminal emulator built around sessions rather than tabs. Sessions live in a
+vertical sidebar, can be grouped into folders, carry a colour of their own, and
+can be configured once and started automatically.
+.PP
+A session marked persistent keeps running when its window closes: the
+pseudo\-terminal is owned by
+.BR terminalko-agent (1),
+which the window starts on demand, so reopening Terminalko reattaches to the work
+already in progress and replays the output produced in between. A session can be
+local, over ssh, inside a container (podman, docker, toolbox or distrobox) or
+privileged (sudo, run0 or pkexec).
+.PP
+Sessions are created, renamed and deleted in the window, which is the only writer
+of the configuration.
+.BR terminalkoctl (1)
+starts, stops and signals them from a shell.
+.SH KEYS
+.TP
+.B Ctrl+Shift+C , Ctrl+Shift+V , Ctrl+Shift+A
+Copy, paste, select all.
+.TP
+.B Ctrl+Shift+F
+Find in the session's output;
+.B Ctrl+Shift+G
+and
+.B Ctrl+Shift+H
+step through the matches.
+.TP
+.B Ctrl+plus , Ctrl+minus , Ctrl+0
+Zoom in, out, reset.
+.TP
+.B Ctrl+Shift+T , Ctrl+Shift+D
+New session, new folder.
+.TP
+.B Ctrl+Shift+Alt+T
+New session, asking for its name first.
+.TP
+.B Ctrl+Shift+N , Ctrl+Shift+W
+New window, close window.
+.TP
+.B Ctrl+Shift+P , Ctrl+Shift+O
+Find a session, show every session.
+.TP
+.B Ctrl+1 .. Ctrl+9
+Jump to a session by position;
+.B Alt+Up
+and
+.B Alt+Down
+step through them.
+.TP
+.B F9 , F11
+Show or hide the sidebar; fullscreen.
+.TP
+.B Ctrl+Shift+comma , Ctrl+comma
+Session settings, application preferences.
+.TP
+.B Ctrl+Shift+question
+The keyboard shortcuts window.
+.SH ENVIRONMENT
+.TP
+.B TK_RUNTIME_DIR
+Directory holding the agent's socket. Defaults to
+.IR $XDG_RUNTIME_DIR .
+Pointing it elsewhere gives a set of sessions entirely separate from the usual
+ones, which is what the test scripts do.
+.TP
+.B TK_AGENT_PATH
+The agent binary to start. Defaults to
+.B terminalko-agent
+beside this one.
+.TP
+.B SHELL
+The program a local session runs when it has no command of its own.
+.SH FILES
+There is no configuration file. Preferences and the session tree live in
+GSettings under
+.IR /me/dusansimic/terminalko/ ,
+readable with
+.B dconf dump /me/dusansimic/terminalko/
+and writable only by the window.
+.SH SEE ALSO
+.BR terminalko-agent (1),
+.BR terminalkoctl (1),
+.BR dconf (1)
+.SH AUTHOR
+Dušan Simić
