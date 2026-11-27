@@ -278,9 +278,6 @@ sleep 0.5
 # thumbnail (an Adwaita-CRITICAL, fatal here).
 activate tab-overview
 sleep 1
-# The waits matter: libadwaita fades thumbnails in on a timer, and closing the
-# overview again straight away can leave the timer firing on a destroyed
-# thumbnail (an Adwaita-CRITICAL, fatal here).
 activate tab-overview
 sleep 1
 echo "ok: tab-overview"

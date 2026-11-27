@@ -2,9 +2,10 @@
 //!
 //! The sidebar lists **workspaces**, which are persisted; each owns tabs, which
 //! are not. Every workspace gets its own `AdwTabView`, created on its first tab
-//! and kept in a `GtkStack`, while the single `AdwTabBar` and `AdwTabOverview`
-//! are pointed at whichever view is showing. A workspace with no tabs shows an
-//! empty page instead. See `docs/spec/workspaces.md`.
+//! and kept in a `GtkStack`, with its own `AdwTabBar` in a second stack. The
+//! single `AdwTabButton` and `AdwTabOverview` are pointed at whichever view is
+//! showing. A workspace with no tabs shows an empty page instead. See
+//! `docs/spec/workspaces.md`.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
