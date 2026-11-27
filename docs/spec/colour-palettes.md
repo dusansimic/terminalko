@@ -46,14 +46,14 @@ white, so the day scheme uses HIG Light 2 (`#f6f5f4`) instead, keeping the same
 recessed relationship against the light window at `#fafafb`.
 
 The HIG defines no cyan, and ANSI requires one. The cyan slots — along with the
-teal and pink the session accents need — are derived, per step, by
+teal and pink the workspace accents need — are derived, per step, by
 interpolating the neighbouring HIG ramps in Oklch: average the lightness and the
 chroma, take the shortest-arc hue midpoint. The ramps and the recipe are
 recorded on `ACCENTS` in `crates/terminalko/src/accent.rs`, so they can be
 regenerated rather than guessed at.
 
-The session accents use the same palette, at step 2 by night and step 4 or 5 by
-day, so a session's colour in the sidebar and its terminal output agree.
+The workspace accents use the same palette, at step 2 by night and step 4 or 5 by
+day, so a workspace's colour in the sidebar and its terminal output agree.
 
 Every colour in the default palette is checked against its own background at
 test time and must clear 3:1. Five exemptions are written into the test with

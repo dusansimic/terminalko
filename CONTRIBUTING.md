@@ -44,7 +44,8 @@ application rather than only its units:
 
     ./build-aux/smoke.sh
 
-It uses `GSETTINGS_BACKEND=keyfile` and a temporary `XDG_CONFIG_HOME`. Do not
+It runs on a private D-Bus session and uses `GSETTINGS_BACKEND=keyfile` with a
+temporary `XDG_CONFIG_HOME`. Do not
 be tempted to isolate settings with `XDG_CONFIG_HOME` alone: dconf proxies
 writes to a session service with its own environment, so writes would land in
 your real database while reads came from the temporary one.

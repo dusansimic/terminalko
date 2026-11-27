@@ -15,9 +15,9 @@ Zoom moves along a fixed ladder: 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.4,
 1.6, 1.8, 2.0, 2.5, 3.0, 3.5, 4.0. A ladder rather than repeated multiplication
 means stepping out and back in lands exactly where it started.
 
-Zoom currently applies to every terminal, because `font-scale` is one global
-preference. Per-session font overrides arrive with the session model, and will
-take precedence over the global value.
+Zoom applies to every terminal, because `font-scale` is one global preference,
+as are the font, palette and scrollback: there are no per-workspace or per-tab
+overrides.
 
 ## Mechanism
 

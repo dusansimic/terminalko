@@ -1,76 +1,58 @@
 # Terminalko
 
-A terminal emulator organised around **sessions** instead of tabs: a vertical
-session sidebar with folders, sessions you configure once and start
-automatically, per-session colour highlighting, and sessions that keep running
-when their window closes.
+A terminal emulator organised around **workspaces**. A workspace is a name, a
+description, a default directory and a colour, kept in a vertical sidebar; each
+one owns its own tabs, which are plain local shells. Workspaces are remembered,
+tabs are not.
 
 Built on [VTE](https://gitlab.gnome.org/GNOME/vte) with GTK 4 and libadwaita.
 
 ## Status
 
-**M2 landed.** Sessions in a vertical sidebar with folders, accent colours,
-saved layout, plus a working terminal underneath: four colour palettes with
-day/night schemes following the desktop preference, zoom, link recognition with a
-context menu, per-session output search, a paste guard, and drag-and-drop of
-files and text.
+**0.2 reworks the application around workspaces and tabs.** The earlier
+session model (folders, ssh/container/root sessions, a background agent that kept
+shells alive, `terminalkoctl`) is gone: it solved a larger problem than the
+terminal needed. A workspace now groups the tabs for one piece of work, shows its
+colour as a stripe down the sidebar and the terminal, and starts new tabs in its
+directory. The shell is spawned by the window itself, through VTE.
 
-**M3 in progress.** `terminalko-agent` works: it owns the pseudo-terminals,
-speaks a framed CBOR protocol over a unix socket, passes pty descriptors with
-`SCM_RIGHTS`, replays output buffered while nothing was attached, restarts
-sessions with backoff, autostarts those configured for it, allows only one agent
-per user, and exits by itself once it has no windows and no sessions. Ten
-end-to-end tests drive the real binary, including a session that survives its
-window disconnecting entirely.
-
-**The window uses it.** Opening a session asks the agent to start it and hands
-the terminal the pty that comes back; closing a page detaches a persistent
-session and stops one that is not. Sessions marked persistent keep running when
-their window closes, and reattaching replays the output produced in between.
-
-`terminalkoctl` looks at and steers sessions from a shell, so M3 is complete.
-
-**M4 in progress.** Sessions can be local, ssh, container (podman, docker,
-toolbox or distrobox) or root (sudo, run0 or pkexec). The New menu is filled from
-the user's ssh configuration and the containers the installed runtimes know
-about. Misconfigured sessions fail with a reason instead of a dead terminal.
-
-Each session has a settings dialog (`Ctrl+Shift+,`) showing only what its type
-needs, and application preferences live behind `Ctrl+,`.
-
-**M5 in progress.** Sessions show what they are running and whether that is root,
-the window says where the shell is, sessions that ring while you are elsewhere are
-marked, sessions can carry their own font and palette, closing something still
-running asks first, a session that ends unwatched raises a notification, and
-`Ctrl+Shift+P` / `Ctrl+Shift+O` find a session and show them all.
+The terminal underneath is unchanged: four colour palettes with day/night schemes
+following the desktop preference, zoom, link recognition with a context menu,
+per-tab output search, a paste guard, drag-and-drop of files and text, and a bell
+that marks the tab and its workspace. Closing a tab with something still running
+asks first.
 
 An rpm builds offline from vendored crates, runs the whole test suite in
-`%check`, and is smoke tested by driving the binaries out of the package itself
-(see below). Remaining work is tracked as issues:
-drag-reorder in the sidebar, export/import of the session tree, i18n, and a
-Flatpak manifest.
+`%check`, and is smoke tested by driving the binary out of the package itself
+(see below). Remaining work is tracked as issues: drag-reorder of workspaces,
+export/import, i18n, and a Flatpak manifest.
 
-Specified and implemented, see `docs/spec/`: colour palettes, font and zoom,
-hyperlinks, search/paste/drop, the session model, the session sidebar, the
-session agent, session types, preferences.
+Specified and implemented, see `docs/spec/`: workspaces and tabs, colour palettes,
+font and zoom, hyperlinks, scrolling, search/paste/drop, preferences.
 
 | Keys | |
 |---|---|
 | `Ctrl+Shift+C` / `V` / `A` | copy, paste, select all |
 | `Ctrl+Shift+F` | find in output (`Ctrl+Shift+G` / `H` for next / previous) |
 | `Ctrl` `+` / `-` / `0` | zoom in, out, reset |
-| `Ctrl+Shift+N` / `W` | new window, close window |
-| `Ctrl+Shift+T` / `D` | new session, new folder |
-| `Ctrl+Shift+Alt+T` | new session, asking for a name |
-| `F2` | rename the selected session |
-| `Ctrl+Shift+,` / `Ctrl+,` | session settings, application preferences |
-| `Ctrl+1`…`Ctrl+9` | jump to a session by position |
-| `Alt+Up` / `Alt+Down` | previous / next session |
+| `Ctrl+Shift+N` | new workspace |
+| `Ctrl+Shift+T` / `W` | new tab, close tab |
+| `Ctrl+Shift+O` | show all tabs |
+| `Ctrl+Shift+,` | workspace settings |
+| `Ctrl+1`…`Ctrl+9` | jump to a workspace by position |
+| `Alt+Up` / `Alt+Down` | previous / next workspace |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab`, `Ctrl+Page Up` / `Page Down` | previous / next tab |
+| `Alt+1`…`Alt+9` | jump to a tab by position |
 | `F9` | show or hide the sidebar |
-| `Ctrl+Shift+P` / `O` | find a session, show all sessions |
 | `F11` | fullscreen |
+| `Ctrl+,` | application preferences |
 | `Ctrl+Shift+?` | keyboard shortcuts |
+| `Ctrl+Shift+Q` | quit |
 | `Ctrl`-click | open the link under the pointer |
+
+Right-clicking a workspace opens its menu: New Tab, Workspace Settings…, Move Up,
+Move Down and Remove Workspace…. The **＋** button at the top left creates a
+workspace, and its arrow offers New Tab as well.
 
 ## Build dependencies (Fedora 44)
 
@@ -104,7 +86,7 @@ mprocs
 ```
 
 `build-aux/smoke.sh` runs the app on a private D-Bus session with a throwaway
-settings backend and a session agent of its own, drives its actions over
+settings backend, drives its actions over
 `org.gtk.Actions`, and fails if anything warns. It needs a display, so it is
 separate from `ci.sh`:
 
@@ -126,13 +108,10 @@ meson install -C build
 
 | Path | What it is |
 |---|---|
-| `crates/terminalko` | GUI binary — application, window, terminal widget |
-| `crates/terminalko-config` | GSettings access and the session model, shared by every binary |
-| `crates/terminalko-agent` | Owns the pseudo-terminals so sessions outlive windows |
-| `crates/terminalko-proto` | The messages the two speak, and their framing |
-| `crates/terminalko-ctl` | `terminalkoctl`, for looking at and steering sessions |
+| `crates/terminalko` | GUI binary: application, window, terminal widget |
+| `crates/terminalko-config` | GSettings access and the workspace model |
 | `ui/*.blp` | Blueprint templates, compiled by `build.rs` |
-| `data/` | GSettings schema, desktop entry, AppStream metainfo, icons, man pages |
+| `data/` | GSettings schemas, desktop entry, AppStream metainfo, icons, man pages |
 | `docs/spec/` | Behaviour specs written before implementation (see `CONTRIBUTING.md`) |
 | `build-aux/` | meson glue (`cargo-build.sh`, `cargo-test.sh`), `ci.sh`, `smoke.sh` |
 | `build-aux/terminalko.spec` | rpm packaging, with `make-vendor-tarball.sh`, `rpm-smoke.sh`, `rpmlint.toml` |
@@ -166,7 +145,7 @@ rpmlint --config build-aux/rpmlint.toml build-aux/terminalko.spec \
     ~/rpmbuild/RPMS/*/terminalko-*.rpm ~/rpmbuild/SRPMS/terminalko-*.rpm
 ```
 
-`rpm-smoke.sh` extracts the rpm into a throwaway prefix and drives the binaries
+`rpm-smoke.sh` extracts the rpm into a throwaway prefix and drives the binary
 out of it on a private D-Bus session. It is the only test that can see a
 packaging mistake — a schema missing from `%files`, a desktop entry pointing at
 an icon that is not shipped, the wrong application ID — because `smoke.sh` drives
@@ -199,39 +178,44 @@ A COPR repository is the intended way to hand the package to anyone else, and
 nothing stands in the way of one — COPR chroots build without network access,
 which is exactly what the vendored tarball is for. It does not exist yet.
 
-A Flatpak manifest does not exist yet: the agent has to reach the host to spawn
-podman, toolbox and ssh, which is a design decision rather than a packaging
-detail.
-
-## Controlling sessions from a shell
-
-```sh
-terminalkoctl list                 # every session, and what it is doing
-terminalkoctl start api            # by id, name, or an unambiguous prefix
-terminalkoctl stop api
-terminalkoctl signal api 2         # to the session's process group
-```
-
-Runtime operations only: creating, renaming and deleting sessions belong to the
-window, which is the only writer of the configuration. `list` still works with no
-agent running — it says so and shows what is configured.
+A Flatpak manifest does not exist yet. Nothing blocks it any more; it is
+packaging work.
 
 ## Configuration
 
-There is no configuration file. Preferences and, from M2, the session tree live
-in GSettings under `/me/dusansimic/terminalko/`, and the GUI is the only writer.
+There is no configuration file. Preferences and the workspaces live in GSettings
+under `/me/dusansimic/terminalko/`, and the GUI is the only writer.
 
 ```sh
 dconf dump /me/dusansimic/terminalko/     # inspect or back up
 ```
 
-Folders and sessions are relocatable schema instances keyed by UUID, so they are
+Each workspace is an instance of a relocatable schema, keyed by UUID, so they are
 scriptable too:
 
 ```sh
-gsettings get me.dusansimic.terminalko sessions
-gsettings get me.dusansimic.terminalko.session:/me/dusansimic/terminalko/sessions/UUID/ name
+gsettings get me.dusansimic.terminalko workspaces
+gsettings get me.dusansimic.terminalko.workspace:/me/dusansimic/terminalko/workspaces/UUID/ name
 ```
+
+The `workspaces` list is the index and the order; the instance's keys are `name`,
+`description`, `cwd` and `colour`. Tabs are not stored.
+
+## Upgrading from 0.1
+
+0.2 does not migrate the session tree: a first run creates a *Home* workspace. The
+old keys are harmless and never read, but they can be removed:
+
+```sh
+dconf reset -f /me/dusansimic/terminalko/sessions/
+dconf reset -f /me/dusansimic/terminalko/folders/
+for k in folders sessions scratch-sessions last-selected agent-idle-timeout sidebar-width; do
+    dconf reset /me/dusansimic/terminalko/$k
+done
+```
+
+Do **not** run `dconf reset -f /me/dusansimic/terminalko/`: that also wipes the
+preferences and the new workspaces.
 
 ## Licence
 
