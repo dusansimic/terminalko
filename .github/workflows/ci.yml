@@ -18,18 +18,25 @@ jobs:
             gtk4-devel libadwaita-devel vte291-gtk4-devel glib2-devel \
             blueprint-compiler meson ninja-build \
             desktop-file-utils libappstream-glib \
-            git
+            git util-linux
 
       - uses: actions/checkout@v4
 
+      # The tests assert they do not run as root, so everything but the install
+      # runs as an unprivileged user.
+      - name: Create build user
+        run: |
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+
       - name: Checks
-        run: ./build-aux/ci.sh
+        run: runuser -u builder -- ./build-aux/ci.sh
 
       - name: Meson build and install
         run: |
-          meson setup build --prefix=/usr
-          meson compile -C build
-          meson test -C build --print-errorlogs
+          runuser -u builder -- meson setup build --prefix=/usr
+          runuser -u builder -- meson compile -C build
+          runuser -u builder -- meson test -C build --print-errorlogs
           meson install -C build
 
   # Runs for tags only. The steps are the ones used to build the current rpm by
@@ -48,25 +55,32 @@ jobs:
             gtk4-devel libadwaita-devel vte291-gtk4-devel glib2-devel \
             blueprint-compiler meson ninja-build gcc \
             desktop-file-utils libappstream-glib \
-            rpm-build rpmdevtools git
+            rpm-build rpmdevtools git util-linux
 
       - uses: actions/checkout@v4
 
+      # The spec's %check runs the tests, which assert they do not run as root,
+      # so build as an unprivileged user.
+      - name: Create build user
+        run: |
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+
       - name: Build the distribution tarball
         run: |
-          meson setup build
-          meson dist -C build --no-tests
+          runuser -u builder -- meson setup build
+          runuser -u builder -- meson dist -C build --no-tests
 
       - name: Build the rpm
         run: |
-          rpmdev-setuptree
-          cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/
-          rpmbuild -ba build-aux/terminalko.spec
+          runuser -u builder -- rpmdev-setuptree
+          runuser -u builder -- sh -c 'cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/'
+          runuser -u builder -- rpmbuild -ba build-aux/terminalko.spec
 
       - uses: actions/upload-artifact@v4
         with:
           name: packages
           path: |
             build/meson-dist/terminalko-*.tar.xz
-            ~/rpmbuild/RPMS/*/terminalko-*.rpm
-            ~/rpmbuild/SRPMS/terminalko-*.rpm
+            /home/builder/rpmbuild/RPMS/*/terminalko-*.rpm
+            /home/builder/rpmbuild/SRPMS/terminalko-*.rpm
