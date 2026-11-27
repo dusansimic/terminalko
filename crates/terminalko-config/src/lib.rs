@@ -357,6 +357,10 @@ mod tests {
 
     #[test]
     fn missing_schema_is_reported_not_aborted() {
+        // The lock also sets GSETTINGS_SCHEMA_DIR. GLib caches the default
+        // schema source on first use, so looking anything up before that
+        // would hide the development schemas from every later test.
+        let _guard = testing::lock_backend();
         assert!(!schema_exists("me.dusansimic.terminalko.DoesNotExist"));
     }
 }
