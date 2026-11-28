@@ -162,10 +162,29 @@ sleep 0.3
 activate toggle-sidebar
 echo "ok: the packaged window took its actions"
 
-# Through the action, so the window's close handler runs and saves what it saves.
-activate close
-wait $app 2>/dev/null || true
+# Through the application's quit action, which closes each window rather than
+# exiting, so the window's close handler runs and saves what it saves. The
+# window has no close action of its own.
+gdbus call --session --dest "$bus" --object-path /me/dusansimic/terminalko \
+  --method org.gtk.Actions.Activate "quit" "[]" "{}" >/dev/null
+i=0
+while kill -0 "$app" 2>/dev/null && [ $i -lt 50 ]; do
+  i=$((i + 1))
+  sleep 0.2
+done
+if kill -0 "$app" 2>/dev/null; then
+  echo "FAIL: the packaged window did not close (a dialog may be blocking it)"
+  failures=$((failures + 1))
+  kill "$app" 2>/dev/null || true
+fi
+wait "$app" 2>/dev/null || true
 app=""
+
+# Mesa reports a missing DRI3 under Xvfb as plain stderr lines. That is the
+# display setup, not Terminalko, so those lines are not counted — the same
+# filter smoke.sh applies.
+grep -v '^MESA' "$work/err" > "$work/err.filtered" || true
+mv "$work/err.filtered" "$work/err"
 
 if [ -s "$work/err" ]; then
   echo "FAIL: stderr was not empty:"

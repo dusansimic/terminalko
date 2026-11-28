@@ -169,10 +169,25 @@ which `ci.sh` runs, fails the build when they disagree:
 ./build-aux/release.sh 0.1.1 --tag
 ```
 
-Pushing a `v*` tag runs the packaging job in `.github/workflows/ci.yml`, which
-builds both tarballs, builds the rpm, lints it, smoke tests it under `xvfb`, and
-attaches the results to the run. That job has not run yet: no tag has been
-pushed.
+`.github/workflows/release.yml` does the packaging in CI. It first builds the
+source tarballs and the SRPM on Fedora 44, failing if the version in the three
+places disagrees or if a tag does not equal that version. It then rebuilds the
+SRPM in a fresh container on each of Fedora 44 and 45 (x86_64): `dnf builddep`
+from the SRPM proves `BuildRequires` is complete, `rpmbuild --rebuild` builds
+and tests it, and the result is linted, smoke tested under `xvfb` and installed
+with `dnf`. Pushing a `v*` tag runs all of that and then publishes a GitHub
+Release holding the two source tarballs, the SRPM, both binary rpms and
+`SHA256SUMS`; debuginfo packages stay as workflow artifacts. Running the
+workflow by hand (`workflow_dispatch`) is a dry run: the same builds and
+checks, but no release. Pull requests that touch packaging files build and test
+only.
+
+To install a release, download the rpm for your Fedora version from the
+[GitHub Release](https://github.com/dusansimic/terminalko/releases) and run:
+
+```sh
+sudo dnf install ./terminalko-*.fc$(rpm -E %fedora).x86_64.rpm
+```
 
 A COPR repository is the intended way to hand the package to anyone else, and
 nothing stands in the way of one — COPR chroots build without network access,

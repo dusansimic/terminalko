@@ -22,7 +22,7 @@ Summary:        A terminal emulator organised around workspaces
 License:        BSD-2-Clause
 URL:            https://github.com/dusansimic/terminalko
 # Produced by `meson dist`, which archives the tag rather than the worktree, and
-# attached to the release by the packaging job in .github/workflows/ci.yml.
+# attached to the release by .github/workflows/release.yml.
 Source0:        %{url}/releases/download/v%{version}/%{name}-%{version}.tar.xz
 # Every crate the workspace depends on, from build-aux/make-vendor-tarball.sh.
 Source1:        %{url}/releases/download/v%{version}/%{name}-%{version}-vendor.tar.xz
