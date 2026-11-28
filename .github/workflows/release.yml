@@ -1,0 +1,230 @@
+# Builds the rpm for each supported Fedora release in a clean container and, for
+# a version tag, publishes a GitHub Release with the result.
+#
+# Every rpmbuild runs as an unprivileged user in a fresh fedora:NN container, with
+# the build dependencies installed from the source rpm alone. That is the same
+# test a clean mock chroot gives: a BuildRequires missing from the spec fails the
+# build here. workflow_dispatch and pull requests run everything except the
+# release, so they are dry runs.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "build-aux/**"
+      - "meson.build"
+      - "meson.options"
+      - "data/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: read
+
+# A superseded pull request run is worth cancelling; a tag run is never.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # The source tarballs and the source rpm, built once and shared by every
+  # Fedora release below.
+  sources:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:44
+    steps:
+      - name: Install dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            cargo rust meson ninja-build gcc blueprint-compiler \
+            gtk4-devel libadwaita-devel vte291-gtk4-devel glib2-devel \
+            desktop-file-utils libappstream-glib \
+            rpm-build rpmdevtools git util-linux
+
+      # meson dist clones the repository and the vendor script reads the newest
+      # commit's date, so the full history is needed.
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      # The source is checked out by one user and built by another, which git
+      # refuses unless told otherwise. Without this the vendor script's git log
+      # fails quietly and the tarball falls back to an mtime of zero.
+      - name: Create build user
+        run: |
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          runuser -u builder -- git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - name: Check the version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          runuser -u builder -- ./build-aux/version-check.sh
+          if [ "$EVENT_NAME" = push ] && [ "$REF_TYPE" = tag ]; then
+            version=$(sed -n "s/^  version: '\(.*\)',$/\1/p" meson.build | head -1)
+            if [ "v$version" != "$REF_NAME" ]; then
+              echo "::error::tag $REF_NAME does not match the project version $version"
+              exit 1
+            fi
+          fi
+
+      - name: Build the source tarballs and the source rpm
+        run: |
+          runuser -u builder -- meson setup build
+          runuser -u builder -- meson dist -C build --no-tests
+          runuser -u builder -- rpmdev-setuptree
+          runuser -u builder -- sh -c 'cp build/meson-dist/terminalko-*.tar.xz ~/rpmbuild/SOURCES/'
+          # The crates, so %build needs no network. cargo vendor does, hence the
+          # order: it runs here and not inside rpmbuild.
+          runuser -u builder -- ./build-aux/make-vendor-tarball.sh
+          runuser -u builder -- rpmbuild -bs build-aux/terminalko.spec
+
+      # Collected in one directory, so the artifact has a flat layout whatever
+      # the paths it came from.
+      - name: Collect the sources
+        run: |
+          mkdir out
+          cp build/meson-dist/terminalko-*.tar.xz out/
+          cp /home/builder/rpmbuild/SOURCES/terminalko-*-vendor.tar.xz out/
+          cp /home/builder/rpmbuild/SRPMS/terminalko-*.src.rpm out/
+          ls -l out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: sources
+          path: out/*
+          if-no-files-found: error
+
+  rpm:
+    needs: sources
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: [44, 45]
+    container:
+      image: fedora:${{ matrix.fedora }}
+    steps:
+      # Only what is needed to build and test, not the build dependencies: those
+      # come from the source rpm below, which is the check that BuildRequires is
+      # complete (builddep ships in the base image's dnf5-plugins). The rest are
+      # what rpm-smoke.sh runs: dbus-run-session, gdbus, gsettings,
+      # glib-compile-schemas, desktop-file-validate, rpm2cpio and cpio.
+      - name: Install bootstrap tools
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            rpm-build rpmdevtools rpmlint \
+            xorg-x11-server-Xvfb dbus-daemon cpio git util-linux \
+            glib2 glib2-devel desktop-file-utils
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: sources
+          path: sources
+
+      # The tests assert they do not run as root, so everything but dnf runs as
+      # an unprivileged user, ~ below being /home/builder.
+      - name: Create build user
+        run: |
+          useradd -m builder
+          chown -R builder: "$GITHUB_WORKSPACE"
+
+      - name: Install the build dependencies
+        run: dnf builddep -y --setopt=install_weak_deps=False sources/terminalko-*.src.rpm
+
+      # Rebuilding the source rpm re-evaluates the distribution tag, so the
+      # packages are named for this container's Fedora release.
+      - name: Build the rpm
+        run: runuser -u builder -- sh -c 'rpmbuild --rebuild sources/terminalko-*.src.rpm'
+
+      - name: Lint the package
+        run: |
+          runuser -u builder -- sh -c 'rpmlint --config build-aux/rpmlint.toml \
+            build-aux/terminalko.spec \
+            ~/rpmbuild/RPMS/*/terminalko-*.rpm \
+            sources/terminalko-*.src.rpm'
+
+      # Drives the binaries out of the built rpm, which is the only thing that
+      # catches a file missing from %files or a wrong application ID. Needs a
+      # display, so it runs headless here.
+      - name: Smoke test the package
+        run: |
+          rpm_file=$(find /home/builder/rpmbuild/RPMS -name 'terminalko-[0-9]*.rpm' \
+            ! -name '*debuginfo*' ! -name '*debugsource*')
+          echo "$rpm_file"
+          runuser -u builder -- xvfb-run -a ./build-aux/rpm-smoke.sh "$rpm_file"
+
+      # The smoke test extracts the rpm, so it cannot notice a dependency that
+      # does not resolve. Installing it can.
+      - name: Install the package
+        run: |
+          rpm_file=$(find /home/builder/rpmbuild/RPMS -name 'terminalko-[0-9]*.rpm' \
+            ! -name '*debuginfo*' ! -name '*debugsource*')
+          dnf install -y "$rpm_file"
+          rpm -V terminalko
+          test -x /usr/bin/terminalko
+          if ldd /usr/bin/terminalko | grep 'not found'; then
+            echo "::error::terminalko has unresolved libraries"
+            exit 1
+          fi
+          gsettings list-keys me.dusansimic.terminalko
+
+      - name: Collect the packages
+        run: |
+          mkdir out
+          cp /home/builder/rpmbuild/RPMS/*/terminalko-*.rpm out/
+          ls -l out
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rpm-fc${{ matrix.fedora }}
+          path: out/*
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: rpm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+
+      # Kept as workflow artifacts, but of no use to someone installing.
+      - name: Prepare the assets
+        working-directory: dist
+        run: |
+          rm -f -- *-debuginfo-* *-debugsource-*
+          sha256sum -- * > SHA256SUMS
+          ls -l
+
+      # A rerun of a tag whose release is already there adds to it.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Terminalko ${TAG#v}" \
+              --generate-notes \
+              --verify-tag
+          fi
