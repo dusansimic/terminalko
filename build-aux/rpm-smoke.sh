@@ -180,6 +180,12 @@ fi
 wait "$app" 2>/dev/null || true
 app=""
 
+# Mesa reports a missing DRI3 under Xvfb as plain stderr lines. That is the
+# display setup, not Terminalko, so those lines are not counted — the same
+# filter smoke.sh applies.
+grep -v '^MESA' "$work/err" > "$work/err.filtered" || true
+mv "$work/err.filtered" "$work/err"
+
 if [ -s "$work/err" ]; then
   echo "FAIL: stderr was not empty:"
   cat "$work/err"
