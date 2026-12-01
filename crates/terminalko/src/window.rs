@@ -496,18 +496,7 @@ impl TkWindow {
     }
 
     /// One of a workspace's own settings changed.
-    fn workspace_changed(&self, id: &str, key: &str) {
-        if key == "colour" {
-            if let (Some(view), Some(workspace)) = (self.view(id), self.workspaces().get(id)) {
-                let colour = workspace.colour();
-                for index in 0..view.n_pages() {
-                    if let Ok(page) = view.nth_page(index).child().downcast::<TkPage>() {
-                        page.set_accent(Some(&colour));
-                    }
-                }
-            }
-        }
-
+    fn workspace_changed(&self, id: &str, _key: &str) {
         if self.current_id().as_deref() == Some(id) {
             self.update_title();
         }
@@ -776,7 +765,6 @@ impl TkWindow {
         let (cwd, fell_back) = resolve_cwd(&workspace.cwd(), &glib::home_dir());
 
         let page = TkPage::new(&id, &cwd.to_string_lossy());
-        page.set_accent(Some(&workspace.colour()));
         self.connect_page(&page);
 
         let tab_page = view.append(&page);

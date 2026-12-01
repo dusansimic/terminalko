@@ -10,7 +10,6 @@ use adw::subclass::prelude::*;
 use gtk::glib;
 use vte4::prelude::*;
 
-use crate::accent;
 use crate::terminal::TkTerminal;
 
 mod imp {
@@ -39,9 +38,6 @@ mod imp {
         /// leaves behind has no foreground group worth asking about, so
         /// [`TkPage::is_busy`] must not look.
         pub exited: Cell<bool>,
-        /// CSS class currently applied, so it can be removed when the accent
-        /// changes.
-        pub accent_class: RefCell<Option<String>>,
     }
 
     #[glib::object_subclass]
@@ -99,7 +95,6 @@ impl TkPage {
         let page: Self = glib::Object::new();
         page.imp().workspace_id.replace(workspace_id.to_owned());
         page.imp().cwd.replace(cwd.to_owned());
-        page.add_css_class("tk-page");
         page
     }
 
@@ -184,20 +179,6 @@ impl TkPage {
     /// Shows one of Terminalko's own messages inside the terminal.
     pub fn show_notice(&self, text: &str) {
         self.terminal().show_notice(text);
-    }
-
-    /// Applies a named accent, replacing any previous one.
-    pub fn set_accent(&self, accent: Option<&str>) {
-        let mut held = self.imp().accent_class.borrow_mut();
-
-        if let Some(previous) = held.take() {
-            self.remove_css_class(&previous);
-        }
-
-        if let Some(class) = accent::css_class(accent) {
-            self.add_css_class(&class);
-            *held = Some(class);
-        }
     }
 
     pub fn start_search(&self) {
