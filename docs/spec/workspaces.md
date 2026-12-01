@@ -33,8 +33,7 @@ The window has one sidebar and one content area:
   workspace's name) and subtitle (the current tab's directory) in the middle; the
   tab overview button and the find button at the end.
 * **Tab bar** under the header, for the selected workspace's tabs only.
-* **Terminal** below it, with a stripe down its left edge in the workspace's
-  colour.
+* **Terminal** below it.
 
 Only plain local shells exist. Tabs are runtime-only: they die with the window and
 nothing about them is saved. The window remembers its size, whether the sidebar is

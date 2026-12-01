@@ -163,10 +163,6 @@ row.tk-workspace-row {
         let class = accent.css_class();
         css.push_str(&format!(
             "
-.{class}.tk-page {{
-  border-left: 4px solid {hex};
-}}
-
 .{class}.tk-workspace-stripe {{
   background: {hex};
 }}

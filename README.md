@@ -13,8 +13,8 @@ Built on [VTE](https://gitlab.gnome.org/GNOME/vte) with GTK 4 and libadwaita.
 session model (folders, ssh/container/root sessions, a background agent that kept
 shells alive, `terminalkoctl`) is gone: it solved a larger problem than the
 terminal needed. A workspace now groups the tabs for one piece of work, shows its
-colour as a stripe down the sidebar and the terminal, and starts new tabs in its
-directory. The shell is spawned by the window itself, through VTE.
+colour as a stripe on its sidebar row, and starts new tabs in its directory. The
+shell is spawned by the window itself, through VTE.
 
 The terminal underneath is unchanged: four colour palettes with day/night schemes
 following the desktop preference, zoom, link recognition with a context menu,
