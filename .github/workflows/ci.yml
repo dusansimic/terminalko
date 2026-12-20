@@ -20,7 +20,7 @@ jobs:
             desktop-file-utils libappstream-glib \
             git util-linux
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # The tests assert they do not run as root, so everything but the install
       # runs as an unprivileged user.
